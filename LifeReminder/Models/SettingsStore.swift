@@ -104,8 +104,16 @@ final class SettingsStore: ObservableObject {
         workspaceId.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// App 固定使用深色控制台外观，不再提供浅色模式。
-    var isDark: Bool { true }
+    var isDark: Bool {
+        get { appearance == "dark" }
+        set { appearance = newValue ? "dark" : "light" }
+    }
 
-    var colorScheme: ColorScheme? { .dark }
+    var colorScheme: ColorScheme? {
+        switch appearance {
+        case "dark": return .dark
+        case "light": return .light
+        default: return nil
+        }
+    }
 }

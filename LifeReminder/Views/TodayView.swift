@@ -3,21 +3,22 @@ import Foundation
 import SwiftUI
 import UIKit
 
-// MARK: - 今天页配色（与设置页本机控制台一致的深色 + 冷蓝）
+// MARK: - 今天页配色（浅色纸白 / 深色墨黑，冷蓝只做焦点）
 
 private enum TP {
     static let cyan = Color(hex: 0x38BDF8)
     static let blue = Color(hex: 0x2563EB)
     static let deepBlue = Color(hex: 0x1D4ED8)
-    static let accent = Color(hex: 0x60A5FA)
-    static let ok = Color(hex: 0x4ADE80)
-    static let warn = Color(hex: 0xFBBF24)
-    static let danger = Color(hex: 0xFF6B6B)
+    static let accent = Color.dynamic(light: 0x2563EB, dark: 0x60A5FA)
+    static let ok = Color.dynamic(light: 0x15803D, dark: 0x4ADE80)
+    static let warn = Color.dynamic(light: 0xB45309, dark: 0xFBBF24)
+    static let danger = Color.dynamic(light: 0xDC2626, dark: 0xFF6B6B)
 }
 
 struct TodayView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @StateObject private var weather = WeatherStore()
 
     let openCapture: () -> Void
@@ -215,20 +216,22 @@ struct TodayView: View {
                          trailingText: store.todayTotal == 0 ? "还没有任务" : "\(store.todayDone)/\(store.todayTotal) 件")
 
             ZStack {
-                LinearGradient(colors: [Color(hex: 0x05070D), Color(hex: 0x0A1424), Color(hex: 0x0C1A33)],
+                let dark = colorScheme == .dark
+                LinearGradient(colors: dark
+                    ? [Color(hex: 0x07090E), Color(hex: 0x0B1320), Color(hex: 0x0E1B2E)]
+                    : [Color(hex: 0xFFFFFF), Color(hex: 0xF4F7FC), Color(hex: 0xEAF1FA)],
                                startPoint: .topLeading,
                                endPoint: .bottomTrailing)
 
-                Circle()
-                    .fill(TP.cyan.opacity(0.22))
-                    .frame(width: 200, height: 200)
-                    .blur(radius: 46)
-                    .offset(x: -96, y: -66)
-                Circle()
-                    .fill(TP.blue.opacity(0.26))
-                    .frame(width: 190, height: 190)
-                    .blur(radius: 48)
-                    .offset(x: 110, y: 76)
+                // 静态径向柔光，替代两颗大 blur 圆，滚动时不掉帧
+                RadialGradient(colors: [TP.cyan.opacity(dark ? 0.16 : 0.14), Color.clear],
+                               center: .center, startRadius: 0, endRadius: 150)
+                    .frame(width: 300, height: 300)
+                    .offset(x: -110, y: -80)
+                RadialGradient(colors: [TP.blue.opacity(dark ? 0.18 : 0.10), Color.clear],
+                               center: .center, startRadius: 0, endRadius: 150)
+                    .frame(width: 300, height: 300)
+                    .offset(x: 110, y: 80)
 
                 HStack(spacing: 14) {
                     EnergyRingView(progress: todayProgress,
@@ -247,27 +250,27 @@ struct TodayView: View {
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .background(Capsule().fill(Theme.fill))
 
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text("\(store.todayDone)")
                                 .font(Theme.num(38))
-                                .foregroundColor(.white)
+                                .foregroundColor(Theme.label)
                             Text("/ \(store.todayTotal) 件")
                                 .font(Theme.font(15, .medium))
-                                .foregroundColor(Color.white.opacity(0.62))
+                                .foregroundColor(Theme.label2)
                         }
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
 
                         Text(completeHint)
                             .font(Theme.font(13))
-                            .foregroundColor(Color.white.opacity(0.66))
+                            .foregroundColor(Theme.label2)
                             .fixedSize(horizontal: false, vertical: true)
 
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.12))
+                                Capsule().fill(Theme.fill)
                                 Capsule()
                                     .fill(LinearGradient(colors: [TP.cyan, TP.blue],
                                                          startPoint: .leading,
@@ -287,7 +290,7 @@ struct TodayView: View {
                             Text("未完成 \(remainingToday) 件")
                         }
                         .font(Theme.font(11, .medium))
-                        .foregroundColor(Color.white.opacity(0.55))
+                        .foregroundColor(Theme.label3)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     }
@@ -298,11 +301,13 @@ struct TodayView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.20), Color.white.opacity(0.05)],
-                                             startPoint: .top,
-                                             endPoint: .bottom),
-                              lineWidth: 0.8))
-            .shadow(color: Color.black.opacity(0.5), radius: 20, x: 0, y: 12)
+                .strokeBorder(Theme.glassBorder, lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(LinearGradient(stops: [
+                    .init(color: Theme.glassHighlight, location: 0),
+                    .init(color: Color.clear, location: 0.5)
+                ], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+            .shadow(color: Theme.shadow, radius: 14, x: 0, y: 8)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("今日完成 \(store.todayDone) / \(store.todayTotal)")
         }
@@ -529,12 +534,12 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("完成 \(store.todayDone)/\(store.todayTotal) · 待办 \(store.activeTasks.count) · 逾期 \(store.overdueCount)")
                         .font(Theme.font(15, .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(Theme.label)
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
                     Text(store.ideas.isEmpty ? "还没有记下想法" : "最近想法：\(store.ideas[0].text)")
                         .font(Theme.font(12))
-                        .foregroundColor(Color.white.opacity(0.76))
+                        .foregroundColor(Theme.label2)
                         .lineLimit(2)
                 }
             }
@@ -619,7 +624,7 @@ struct TodayView: View {
                     Text("随手记一句")
                         .font(Theme.font(16, .semibold))
                         .foregroundColor(Theme.label)
-                    Text("按住说话，AI 帮你变成任务")
+                    Text("点一下说话，AI 帮你变成任务")
                         .font(Theme.font(12))
                         .foregroundColor(Theme.label2)
                 }
@@ -668,6 +673,10 @@ private struct AnniversaryCard: View {
 
     @State private var flipped = false
     @State private var cover: UIImage?
+
+    /// 有照片时压了深色蒙层，文字固定用白色；无照片时跟随深浅色
+    private var ink: Color { cover != nil ? .white : Theme.label }
+    private var ink2: Color { cover != nil ? Color.white.opacity(0.72) : Theme.label2 }
 
     var body: some View {
         ZStack {
@@ -737,26 +746,26 @@ private struct AnniversaryCard: View {
 
             Text(item.title)
                 .font(Theme.font(15, .semibold))
-                .foregroundColor(Theme.label)
+                .foregroundColor(ink)
                 .lineLimit(1)
                 .padding(.top, 2)
 
             Text(item.displayLabel)
                 .font(Theme.font(12))
-                .foregroundColor(Theme.label2)
+                .foregroundColor(ink2)
 
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text("\(item.displayCount)")
                     .font(Theme.num(42))
-                    .foregroundColor(Theme.label)
+                    .foregroundColor(ink)
                 Text("天")
                     .font(Theme.font(14, .medium))
-                    .foregroundColor(Theme.label2)
+                    .foregroundColor(ink2)
             }
 
             Text(item.displayCaption)
                 .font(Theme.font(12))
-                .foregroundColor(Theme.label2)
+                .foregroundColor(ink2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
 
@@ -780,7 +789,7 @@ private struct AnniversaryCard: View {
             HStack(spacing: 6) {
                 Text(item.title)
                     .font(Theme.font(16, .bold))
-                    .foregroundColor(Theme.label)
+                    .foregroundColor(ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button(action: onEdit) {
@@ -826,11 +835,11 @@ private struct AnniversaryCard: View {
         HStack(spacing: 6) {
             Text(title)
                 .font(Theme.font(11, .medium))
-                .foregroundColor(Theme.label2)
+                .foregroundColor(ink2)
                 .frame(width: 30, alignment: .leading)
             Text(value)
                 .font(Theme.font(12, .medium))
-                .foregroundColor(Theme.label)
+                .foregroundColor(ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -1040,13 +1049,6 @@ private struct ConsoleStatTile: View {
 
 private struct WeatherConsoleCard: View {
     @ObservedObject var weather: WeatherStore
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var open = false
-    @State private var selected: Int?
-
-    private var motion: Animation? {
-        reduceMotion ? nil : .spring(response: 0.54, dampingFraction: 0.74)
-    }
 
     var body: some View {
         Group {
@@ -1072,142 +1074,20 @@ private struct WeatherConsoleCard: View {
                             label: "风速 km/h")
         ]
 
-        return VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                GlassGlyph(icon: cond.icon, tint: TP.cyan, size: 46)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("\(Int(snap.temperature.rounded()))")
-                            .font(Theme.num(44))
-                            .foregroundColor(Theme.label)
-                        Text("°")
-                            .font(Theme.font(22, .semibold))
-                            .foregroundColor(Theme.label2)
-                    }
-                    Text("\(cond.text) · \(snap.city)")
-                        .font(Theme.font(14, .semibold))
-                        .foregroundColor(Theme.label)
-                    Text("最高 \(Int(snap.high.rounded()))° / 最低 \(Int(snap.low.rounded()))° · 降水 \(snap.precip)%")
-                        .font(Theme.font(12))
-                        .foregroundColor(Theme.label2)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                }
-
-                Spacer(minLength: 4)
-
-                VStack(alignment: .trailing, spacing: 6) {
-                    Button(action: {
-                        Haptics.tap()
-                        weather.refresh()
-                    }) {
-                        Group {
-                            if weather.loading {
-                                ProgressView()
-                                    .progressViewStyle(CircularProgressViewStyle(tint: TP.accent))
-                                    .scaleEffect(0.72)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(TP.accent)
-                            }
-                        }
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(Theme.fill))
-                        .overlay(Circle().strokeBorder(Theme.separator, lineWidth: 0.5))
-                    }
-                    .buttonStyle(PressableStyle())
-                    .disabled(weather.loading)
-                    .accessibilityLabel("刷新天气")
-
-                    Text("更新 \(Fmt.time(snap.updatedAt))")
-                        .font(Theme.font(11))
-                        .foregroundColor(Theme.label3)
-                        .lineLimit(1)
-                }
+        // 直接复用设计库「云层天气气泡」：中性玻璃气泡、加号/展开指数、点气泡切换主读数
+        return CloudBubbleCluster(
+            eyebrow: "云层天气",
+            title: "\(snap.city) · \(Fmt.time(snap.updatedAt))",
+            defaultMain: "\(Int(snap.temperature.rounded()))°",
+            defaultCaption: "\(cond.text) · 当前气温",
+            items: items,
+            footnote: "最高 \(Int(snap.high.rounded()))° / 最低 \(Int(snap.low.rounded()))° · 降水概率 \(snap.precip)%",
+            trailingIcon: "arrow.clockwise",
+            trailingBusy: weather.loading,
+            trailingAction: {
+                weather.refresh()
             }
-
-            CellDivider(inset: 0)
-
-            // 云层融合气泡：三枚气泡默认叠在一起，点「展开指数」拉开
-            ZStack {
-                Capsule()
-                    .fill(TP.cyan.opacity(0.12))
-                    .frame(width: 190, height: 70)
-                    .blur(radius: 14)
-                    .opacity(open ? 0 : 1)
-
-                HStack(spacing: open ? 20 : -12) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        Button(action: {
-                            Haptics.soft()
-                            withAnimation(motion) {
-                                selected = selected == index ? nil : index
-                                open = true
-                            }
-                        }) {
-                            VStack(spacing: 3) {
-                                Image(systemName: item.icon)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundColor(TP.accent)
-                                Text(item.value)
-                                    .font(Theme.num(15))
-                                    .foregroundColor(Theme.label)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.65)
-                                Text(item.label)
-                                    .font(Theme.font(10, .medium))
-                                    .foregroundColor(Theme.label2)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                            .frame(width: 72, height: 72)
-                            .background(
-                                ZStack {
-                                    Circle().fill(Material.ultraThinMaterial)
-                                    Circle().fill(TP.cyan.opacity(selected == index ? 0.22 : (index == 1 ? 0.10 : 0.05)))
-                                }
-                            )
-                            .overlay(Circle().strokeBorder(selected == index ? TP.cyan.opacity(0.75) : Color.white.opacity(0.14),
-                                                           lineWidth: 0.8))
-                            .shadow(color: Color.black.opacity(open ? 0.38 : 0.18),
-                                    radius: open ? 10 : 5, x: 0, y: 5)
-                            .scaleEffect(selected == index ? 1.08 : 1)
-                            .offset(y: open && index == 1 ? -14 : 0)
-                            .zIndex(index == 1 ? 1 : 0)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(item.label) \(item.value)")
-                    }
-                }
-            }
-            .frame(height: 96)
-
-            Button(action: {
-                Haptics.tap()
-                withAnimation(motion) {
-                    open.toggle()
-                }
-            }) {
-                HStack(spacing: 6) {
-                    Text(open ? "收拢指数" : "展开指数")
-                    Image(systemName: open ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .font(Theme.font(12, .semibold))
-                .foregroundColor(TP.accent)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .background(Capsule().fill(TP.accent.opacity(0.10)))
-                .overlay(Capsule().strokeBorder(TP.accent.opacity(0.22), lineWidth: 0.5))
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel(open ? "收拢指数" : "展开指数")
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 26)
+        )
     }
 
     private var placeholder: some View {

@@ -14,6 +14,8 @@ struct CaptureView: View {
     @State private var alertMessage = ""
     @State private var showAlert = false
     @State private var showTools = false
+    @State private var fanReady = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let openSettings: () -> Void
     let toast: (String, Bool) -> Void
@@ -118,7 +120,7 @@ struct CaptureView: View {
                     .fill(Theme.fill.opacity(0.75))
             )
             .overlay(
-                BorderBeam(radius: 20, fast: beamFast)
+                BorderBeam(radius: 20, fast: beamFast, animating: !beamDimmed)
                     .opacity(beamDimmed ? 0.45 : 1)
             )
 
@@ -129,6 +131,21 @@ struct CaptureView: View {
                              subtitle: recordSubtitle)
 
             HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(showTools ? "选一个快捷功能" : recordHintTitle)
+                        .font(Theme.font(13, .semibold))
+                        .foregroundColor(showTools ? Theme.blue : Theme.label2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(showTools ? "再点小加号可以收起来" : "点加号展开，点右侧按钮开始说话")
+                        .font(Theme.font(12))
+                        .foregroundColor(Theme.label3)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+
+                Spacer(minLength: 0)
+
                 Button(action: {
                     Haptics.tap()
                     withAnimation(.spring(response: 0.44, dampingFraction: 0.74)) {
@@ -140,25 +157,12 @@ struct CaptureView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(showTools ? "收起快捷功能" : "展开快捷功能")
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(showTools ? "选一个快捷功能" : recordHintTitle)
-                        .font(Theme.font(13, .semibold))
-                        .foregroundColor(showTools ? Theme.blue : Theme.label2)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text(showTools ? "再点小加号可以收起来" : "点加号展开，按住右侧按钮说话")
-                        .font(Theme.font(12))
-                        .foregroundColor(Theme.label3)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-
-                Spacer(minLength: 0)
                 recordButton
             }
 
             if showTools {
                 toolPanel
+                    .transition(.opacity)
             }
         }
         .padding(18)
@@ -186,16 +190,16 @@ struct CaptureView: View {
     }
 
     private var recordSubtitle: String {
-        if recorder.isRecording { return "松开自动结束，转成文字放进输入框" }
+        if recorder.isRecording { return "正在录音，再点一下按钮结束并转成文字" }
         if isTranscribing { return "音频会上传到阿里云百炼，马上就好" }
         if !settings.hasDashScope { return "先在设置里填写百炼 API Key" }
-        return "按住右下角按钮说话，声量会点亮极光"
+        return "点一下右下角按钮开始说话，再点一下结束"
     }
 
     private var recordHintTitle: String {
-        if recorder.isRecording { return "正在录音 · 松开结束" }
+        if recorder.isRecording { return "正在录音 · 点一下结束" }
         if isTranscribing { return "正在转成文字…" }
-        return "按住说话"
+        return "点一下说话"
     }
 
     // MARK: - 小加号 & 快捷功能
@@ -214,9 +218,10 @@ struct CaptureView: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.68), value: showTools)
     }
 
+    /// 液滴融合快捷菜单：四颗玻璃液滴从加号位置依次弹出（设计库「液滴融合附件菜单」交互）
     private var toolPanel: some View {
-        HStack(spacing: 8) {
-            toolBubble(icon: "sparkles", title: "AI 拆解", tint: Theme.blue) {
+        HStack(spacing: 12) {
+            droplet(index: 0, icon: "sparkles", title: "AI 拆解", tint: Theme.blue) {
                 guard !trimmedText.isEmpty else {
                     toast("先写一句或说一句", false)
                     return
@@ -224,7 +229,7 @@ struct CaptureView: View {
                 withAnimation(.easeOut(duration: 0.2)) { showTools = false }
                 parseText()
             }
-            toolBubble(icon: "bookmark.fill", title: "存为想法", tint: Theme.orange) {
+            droplet(index: 1, icon: "bookmark.fill", title: "存为想法", tint: Theme.orange) {
                 guard !trimmedText.isEmpty else {
                     toast("先写一句或说一句", false)
                     return
@@ -232,115 +237,132 @@ struct CaptureView: View {
                 withAnimation(.easeOut(duration: 0.2)) { showTools = false }
                 saveAsIdea()
             }
-            toolBubble(icon: "clock.arrow.circlepath", title: "最近想法", tint: Theme.indigo) {
+            droplet(index: 2, icon: "clock.arrow.circlepath", title: "最近想法", tint: Theme.indigo) {
                 withAnimation(.easeOut(duration: 0.2)) { showTools = false }
                 fillLatestIdea()
             }
-            toolBubble(icon: "xmark", title: "清空", tint: Theme.gray) {
+            droplet(index: 3, icon: "xmark", title: "清空", tint: Theme.gray) {
                 Haptics.soft()
                 withAnimation(.easeOut(duration: 0.2)) {
+                    showTools = false
                     text = ""
                     lastSource = .text
                 }
                 toast("已清空输入", true)
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.top, 2)
-        .transition(.asymmetric(
-            insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .bottomLeading)),
-            removal: .opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading))
-        ))
+        .onAppear {
+            fanReady = false
+            DispatchQueue.main.async {
+                withAnimation(.easeOut(duration: 0.05)) { fanReady = true }
+            }
+        }
+        .onDisappear { fanReady = false }
     }
 
-    private func toolBubble(icon: String,
-                            title: String,
-                            tint: Color,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: {
+    private func droplet(index: Int,
+                         icon: String,
+                         title: String,
+                         tint: Color,
+                         action: @escaping () -> Void) -> some View {
+        let shown = showTools && fanReady
+        return Button(action: {
             Haptics.soft()
             action()
         }) {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 ZStack {
-                    Circle().fill(tint.opacity(0.13))
-                    Circle().strokeBorder(tint.opacity(0.2), lineWidth: 0.5)
+                    Circle().fill(
+                        LinearGradient(colors: [tint.opacity(0.26), tint.opacity(0.09)],
+                                       startPoint: .topLeading,
+                                       endPoint: .bottomTrailing)
+                    )
+                    Circle().fill(
+                        RadialGradient(colors: [Color.white.opacity(0.42), Color.clear],
+                                       center: .topLeading, startRadius: 0, endRadius: 34)
+                    )
+                    Circle().strokeBorder(Color.white.opacity(0.72), lineWidth: 0.9)
+                    Circle().strokeBorder(tint.opacity(0.32), lineWidth: 0.8)
                     Image(systemName: icon)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(tint)
                 }
-                .frame(width: 44, height: 44)
+                .frame(width: 52, height: 52)
+                .shadow(color: tint.opacity(0.20), radius: 8, x: 0, y: 4)
+
                 Text(title)
-                    .font(Theme.font(11, .medium))
+                    .font(Theme.font(10.5, .semibold))
                     .foregroundColor(Theme.label2)
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Theme.fill.opacity(0.6))
-            )
+            .scaleEffect(shown ? 1 : 0.25, anchor: .bottomTrailing)
+            .opacity(shown ? 1 : 0)
+            .offset(x: shown ? 0 : 30, y: shown ? 0 : -30)
+            .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.66).delay(Double(index) * 0.045),
+                       value: shown)
         }
         .buttonStyle(PressableStyle())
+        .allowsHitTesting(shown)
         .accessibilityLabel(title)
     }
 
+    /// 点击说话：点一下开始录音，再点一下结束并转写（不再按住）
     private var recordButton: some View {
-        ZStack {
-            if recorder.isRecording {
-                Circle()
-                    .stroke(Theme.red.opacity(0.24), lineWidth: 5)
-                    .frame(width: 82, height: 82)
-                Circle()
-                    .fill(Theme.red.opacity(0.14))
-                    .frame(width: 70, height: 70)
-                    .scaleEffect(1.12)
-            }
-            Circle()
-                .fill(
-                    LinearGradient(
-                        colors: recorder.isRecording
-                            ? [Color(hex: 0xFF6B6E), Color(hex: 0xFF383C)]
-                            : [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(width: 68, height: 68)
-                .overlay(
+        Button(action: toggleRecording) {
+            ZStack {
+                if recorder.isRecording {
                     Circle()
-                        .fill(LinearGradient(colors: [Color.white.opacity(0.45), Color.clear],
-                                             startPoint: .top,
-                                             endPoint: .center))
-                )
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 0.7))
-                .shadow(color: (recorder.isRecording ? Theme.red : Color(hex: 0x2563EB)).opacity(0.35),
-                        radius: 10, x: 0, y: 5)
+                        .stroke(Theme.red.opacity(0.22), lineWidth: 5)
+                        .frame(width: 84, height: 84)
+                    Circle()
+                        .fill(Theme.red.opacity(0.12))
+                        .frame(width: 74, height: 74)
+                }
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: recorder.isRecording
+                                ? [Color(hex: 0xFF6B6E), Color(hex: 0xFF383C)]
+                                : [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 68, height: 68)
+                    .overlay(
+                        Circle()
+                            .fill(LinearGradient(colors: [Color.white.opacity(0.45), Color.clear],
+                                                 startPoint: .top,
+                                                 endPoint: .center))
+                    )
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 0.7))
+                    .shadow(color: (recorder.isRecording ? Theme.red : Color(hex: 0x2563EB)).opacity(0.32),
+                            radius: 10, x: 0, y: 5)
 
-            if isTranscribing {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
-            } else if recorder.isRecording {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.white)
-                    .frame(width: 22, height: 22)
-            } else {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundColor(.white)
+                if isTranscribing {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                } else if recorder.isRecording {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white)
+                        .frame(width: 22, height: 22)
+                } else {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundColor(.white)
+                }
             }
+            .frame(width: 86, height: 86)
+            .contentShape(Circle())
         }
-        .frame(width: 86, height: 86)
-        .scaleEffect(recorder.isRecording ? 1.04 : 1)
+        .buttonStyle(PressableStyle())
+        .disabled(isTranscribing)
         .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
-        .contentShape(Circle())
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in beginRecording() }
-                .onEnded { _ in endRecording() }
-        )
-        .accessibilityLabel(isTranscribing ? "正在转写" : recorder.isRecording ? "松开结束录音" : "按住录音")
+        .accessibilityLabel(isTranscribing ? "正在转写" : recorder.isRecording ? "点一下结束录音" : "点一下开始说话")
     }
 
     // MARK: - AI 思考粒子球
@@ -371,24 +393,22 @@ struct CaptureView: View {
         .frame(maxWidth: .infinity)
         .background(
             ZStack {
-                LinearGradient(colors: [Color(hex: 0x0B1220), Color(hex: 0x111C33)],
+                LinearGradient(colors: [Color(hex: 0x0B0E15), Color(hex: 0x121A2A)],
                                startPoint: .topLeading,
                                endPoint: .bottomTrailing)
-                Circle()
-                    .fill(Color(hex: 0x38BDF8).opacity(0.28))
-                    .frame(width: 160, height: 160)
-                    .blur(radius: 44)
-                    .offset(x: -120, y: -40)
-                Circle()
-                    .fill(Color(hex: 0x6155F5).opacity(0.3))
-                    .frame(width: 150, height: 150)
-                    .blur(radius: 44)
-                    .offset(x: 130, y: 50)
+                RadialGradient(colors: [Theme.sky.opacity(0.22), Color.clear],
+                               center: .center, startRadius: 0, endRadius: 140)
+                    .frame(width: 280, height: 280)
+                    .offset(x: -110, y: -50)
+                RadialGradient(colors: [Theme.indigo.opacity(0.22), Color.clear],
+                               center: .center, startRadius: 0, endRadius: 130)
+                    .frame(width: 260, height: 260)
+                    .offset(x: 120, y: 60)
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(BorderBeam(radius: 26, fast: true))
-        .shadow(color: Color(hex: 0x0B1220).opacity(0.32), radius: 16, x: 0, y: 10)
+        .shadow(color: Color.black.opacity(0.28), radius: 14, x: 0, y: 8)
         .transition(.opacity.combined(with: .move(edge: .top)))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("AI 正在思考，正在拆解你的想法")
@@ -552,8 +572,17 @@ struct CaptureView: View {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private func toggleRecording() {
+        if recorder.isRecording {
+            endRecording()
+        } else {
+            beginRecording()
+        }
+    }
+
     private func beginRecording() {
         guard !recorder.isRecording, !isTranscribing else { return }
+        withAnimation(.easeOut(duration: 0.18)) { showTools = false }
         guard settings.hasDashScope else {
             presentError(ASRError.missingKey)
             return
@@ -572,7 +601,7 @@ struct CaptureView: View {
         guard let file = url else { return }
         guard duration >= 0.6 else {
             recorder.consumeFile(file)
-            showMessage("说话时间太短了，按住多说一会儿")
+            showMessage("说话时间太短了，再点一下多说一会儿")
             return
         }
         transcribe(file)

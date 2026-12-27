@@ -429,7 +429,7 @@ struct WaveformView: View {
     var body: some View {
         Group {
             if isRecording {
-                TimelineView(.animation) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                     bars(time: context.date.timeIntervalSinceReferenceDate)
                 }
             } else {
@@ -716,6 +716,8 @@ struct LiquidSwitch: View {
 struct BorderBeam: View {
     var radius: CGFloat = 26
     var fast: Bool = false
+    /// 输入框为空且空闲时停止逐帧流光，只留一帧静态光边，省电不掉帧
+    var animating: Bool = true
     var lineWidth: CGFloat = 1.4
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -726,10 +728,10 @@ struct BorderBeam: View {
 
     var body: some View {
         Group {
-            if reduceMotion {
+            if reduceMotion || !animating {
                 canvas(time: 2.4)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                TimelineView(.animation(minimumInterval: fast ? 1.0 / 30.0 : 1.0 / 14.0)) { context in
                     canvas(time: context.date.timeIntervalSinceReferenceDate)
                 }
             }
@@ -806,7 +808,7 @@ struct ThinkingOrbView: View {
             if reduceMotion {
                 orbCanvas(time: 1.2)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                     orbCanvas(time: context.date.timeIntervalSinceReferenceDate)
                 }
             }
@@ -893,32 +895,35 @@ struct EnergyRingView: View {
     var caption: String = "已临近"
     var celebrates: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var burstStart: Date?
     @State private var lastProgress: Double = -1
 
     private var clamped: Double { min(1, max(0, progress)) }
     private var completed: Bool { clamped >= 0.999 }
+    private var dark: Bool { scheme == .dark }
 
     var body: some View {
         ZStack {
+            // 径向渐变光晕代替 blur，省一层实时模糊
             Circle()
-                .fill(RadialGradient(colors: [Color(hex: 0x38BDF8).opacity(completed ? 0.26 : 0.13),
-                                               Color(hex: 0x2563EB).opacity(0.10),
+                .fill(RadialGradient(colors: [(dark ? Theme.sky : Theme.blue).opacity(completed ? 0.22 : 0.10),
+                                               Theme.blue.opacity(dark ? 0.08 : 0.05),
                                                Color.clear],
                                       center: .center,
                                       startRadius: 0,
-                                      endRadius: size * 0.62))
+                                      endRadius: size * 0.58))
                 .frame(width: size * 1.16, height: size * 1.16)
-                .blur(radius: 10)
 
             if reduceMotion {
-                EnergyRingAnimated(progress: clamped, time: 1.6, burst: -1, ringSize: size)
+                EnergyRingAnimated(progress: clamped, time: 1.6, burst: -1, ringSize: size, dark: dark)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                     EnergyRingAnimated(progress: clamped,
                                        time: context.date.timeIntervalSinceReferenceDate,
                                        burst: burstAge(at: context.date),
-                                       ringSize: size)
+                                       ringSize: size,
+                                       dark: dark)
                 }
             }
 
@@ -933,7 +938,7 @@ struct EnergyRingView: View {
                 if !caption.isEmpty {
                     Text(caption)
                         .font(Theme.font(max(10, size * 0.09), .medium))
-                        .foregroundColor(completed ? Color(hex: 0x4ADE80) : Theme.label2)
+                        .foregroundColor(completed ? Color.dynamic(light: 0x15803D, dark: 0x4ADE80) : Theme.label2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
@@ -968,6 +973,7 @@ private struct EnergyRingAnimated: View, Animatable {
     let time: TimeInterval
     let burst: Double
     let ringSize: CGFloat
+    let dark: Bool
 
     var animatableData: Double {
         get { progress }
@@ -975,7 +981,7 @@ private struct EnergyRingAnimated: View, Animatable {
     }
 
     var body: some View {
-        EnergyRingCanvas(progress: progress, time: time, burst: burst, ringSize: ringSize)
+        EnergyRingCanvas(progress: progress, time: time, burst: burst, ringSize: ringSize, dark: dark)
     }
 }
 
@@ -1001,8 +1007,9 @@ private struct EnergyRingCanvas: View {
     let time: TimeInterval
     let burst: Double
     let ringSize: CGFloat
+    let dark: Bool
 
-    private let canvasScale: CGFloat = 1.45
+    private let canvasScale: CGFloat = 1.34
 
     var body: some View {
         Canvas { context, canvasSize in
@@ -1020,7 +1027,9 @@ private struct EnergyRingCanvas: View {
             context.drawLayer { layer in
                 for i in 0..<80 {
                     let lit = i < Int((0.8 * now).rounded())
-                    let color = lit ? Color(hex: 0x9CC8FF).opacity(done ? 0.96 : 0.82) : Color.white.opacity(0.14)
+                    let color = lit
+                        ? (dark ? Color(hex: 0x9CC8FF) : Theme.blue).opacity(done ? 0.96 : 0.82)
+                        : Color.dynamic(light: 0x0B0C10, dark: 0xFFFFFF, lightAlpha: 0.13, darkAlpha: 0.14)
                     let rect = CGRect(x: 0, y: -123, width: 1.4, height: i % 10 == 0 ? 6 : 3)
                     layer.fill(Path(rect), with: .color(color))
                     layer.rotate(by: .radians(tau / 80))
@@ -1037,34 +1046,52 @@ private struct EnergyRingCanvas: View {
                            endAngle: .degrees(-90 + 360 * progress),
                            clockwise: false)
                 var glow = context
-                glow.blendMode = .plusLighter
-                glow.opacity = 0.26
-                glow.stroke(arc, with: .color(Color(hex: 0x38BDF8)),
+                if dark {
+                    glow.blendMode = .plusLighter
+                    glow.opacity = 0.26
+                } else {
+                    glow.opacity = 0.12
+                }
+                glow.stroke(arc, with: .color(dark ? Theme.sky : Theme.blue),
                             style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 var stroke = context
-                stroke.blendMode = .plusLighter
+                if dark { stroke.blendMode = .plusLighter }
                 stroke.stroke(arc,
-                              with: .linearGradient(Gradient(colors: [Color(hex: 0x2563EB), Color(hex: 0x38BDF8), Color(hex: 0xE0F2FF)]),
+                              with: .linearGradient(Gradient(colors: dark
+                                ? [Color(hex: 0x2563EB), Color(hex: 0x38BDF8), Color(hex: 0xE0F2FF)]
+                                : [Color(hex: 0x1D4ED8), Color(hex: 0x2563EB), Color(hex: 0x38BDF8)]),
                                                     startPoint: CGPoint(x: -radius, y: 0),
                                                     endPoint: CGPoint(x: radius, y: 0)),
-                              style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                              style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
                 let angle = -Double.pi / 2 + tau * progress
                 let head = CGPoint(x: cos(angle) * Double(radius), y: sin(angle) * Double(radius))
-                let headGradient = Gradient(stops: [
-                    .init(color: Color.white.opacity(0.95), location: 0),
-                    .init(color: Color(hex: 0x7DD3FC).opacity(0.55), location: 0.35),
-                    .init(color: Color(hex: 0x38BDF8).opacity(0), location: 1)
-                ])
-                var headContext = context
-                headContext.blendMode = .plusLighter
-                headContext.fill(Path(ellipseIn: CGRect(x: head.x - 12, y: head.y - 12, width: 24, height: 24)),
-                                 with: .radialGradient(headGradient, center: head, startRadius: 0, endRadius: 12))
-                headContext.fill(Path(ellipseIn: CGRect(x: head.x - 2.2, y: head.y - 2.2, width: 4.4, height: 4.4)),
+                if dark {
+                    let headGradient = Gradient(stops: [
+                        .init(color: Color.white.opacity(0.95), location: 0),
+                        .init(color: Color(hex: 0x7DD3FC).opacity(0.55), location: 0.35),
+                        .init(color: Color(hex: 0x38BDF8).opacity(0), location: 1)
+                    ])
+                    var headContext = context
+                    headContext.blendMode = .plusLighter
+                    headContext.fill(Path(ellipseIn: CGRect(x: head.x - 12, y: head.y - 12, width: 24, height: 24)),
+                                     with: .radialGradient(headGradient, center: head, startRadius: 0, endRadius: 12))
+                    headContext.fill(Path(ellipseIn: CGRect(x: head.x - 2.2, y: head.y - 2.2, width: 4.4, height: 4.4)),
+                                     with: .color(.white))
+                } else {
+                    context.fill(Path(ellipseIn: CGRect(x: head.x - 12, y: head.y - 12, width: 24, height: 24)),
+                                 with: .radialGradient(Gradient(stops: [
+                                    .init(color: Theme.blue.opacity(0.35), location: 0),
+                                    .init(color: Theme.blue.opacity(0), location: 1)
+                                 ]), center: head, startRadius: 0, endRadius: 12))
+                    context.fill(Path(ellipseIn: CGRect(x: head.x - 2.4, y: head.y - 2.4, width: 4.8, height: 4.8)),
                                  with: .color(.white))
+                    context.stroke(Path(ellipseIn: CGRect(x: head.x - 2.4, y: head.y - 2.4, width: 4.8, height: 4.8)),
+                                   with: .color(Theme.blue), lineWidth: 1.2)
+                }
             }
 
-            // 冷暖两色极坐标光流
-            context.blendMode = .plusLighter
+            // 冷暖两色极坐标光流（精简层数与采样点，保持流动感同时降低每帧开销）
+            if dark { context.blendMode = .plusLighter }
             for p in 0..<2 {
                 let phase = Double(p) * Double.pi + t * (done ? 0.64 : 0.44) - 0.87
                 let col: (Double, Double, Double) = p == 1 ? (78, 177, 255) : (255, 93, 46)
@@ -1072,10 +1099,11 @@ private struct EnergyRingCanvas: View {
                 let bx = 86 * cos(phase)
                 let by = 86 * sin(phase)
                 let blobCenter = CGPoint(x: bx, y: by)
+                let strength = dark ? 1.0 : (p == 1 ? 0.55 : 0.42)
 
                 let bgGradient = Gradient(stops: [
-                    .init(color: base.opacity(0.42), location: 0),
-                    .init(color: base.opacity(0.038), location: 0.6),
+                    .init(color: base.opacity(0.42 * strength), location: 0),
+                    .init(color: base.opacity(0.038 * strength), location: 0.6),
                     .init(color: base.opacity(0), location: 1)
                 ])
                 let bgRect = CGRect(x: bx - 100, y: by - 100, width: 200, height: 200)
@@ -1083,9 +1111,9 @@ private struct EnergyRingCanvas: View {
                              with: .radialGradient(bgGradient, center: blobCenter, startRadius: 0, endRadius: 100))
 
                 let lightGradient = Gradient(stops: [
-                    .init(color: base.opacity(0.72), location: 0),
-                    .init(color: base.opacity(0.30), location: 0.22),
-                    .init(color: base.opacity(0.07), location: 0.6),
+                    .init(color: base.opacity(0.72 * strength), location: 0),
+                    .init(color: base.opacity(0.30 * strength), location: 0.22),
+                    .init(color: base.opacity(0.07 * strength), location: 0.6),
                     .init(color: base.opacity(0), location: 1)
                 ])
                 let shading = GraphicsContext.Shading.radialGradient(lightGradient,
@@ -1093,13 +1121,13 @@ private struct EnergyRingCanvas: View {
                                                                      startRadius: 0,
                                                                      endRadius: 179)
 
-                for j in -2..<11 {
+                for j in -1..<8 {
                     var path = Path()
-                    let segments = 72
+                    let segments = 44
                     for i in 0...segments {
                         let a = Double(i) / Double(segments) * tau + phase - Double.pi
                         let hh = abs(sin((a - phase) * 0.5))
-                        let m = j < 0 ? 0.0 : Double(j - 5)
+                        let m = j < 0 ? 0.0 : Double(j) - 3.5
                         let r = 86
                             + sin(a * 4 + t * 2.7 + m * 0.08) * 5
                             + (6 + now * 0.08) * sin(a * 7 - t * 2 + m * 0.14) * exp(-hh * 5)
@@ -1112,9 +1140,9 @@ private struct EnergyRingCanvas: View {
                         }
                     }
                     var layer = context
-                    layer.opacity = j < 0 ? 0.06 : 0.46
+                    layer.opacity = (j < 0 ? 0.06 : 0.46) * (dark ? 1.0 : 0.75)
                     layer.stroke(path, with: shading,
-                                 style: StrokeStyle(lineWidth: j < 0 ? CGFloat(-j) * 8 : 0.85, lineCap: .round))
+                                 style: StrokeStyle(lineWidth: j < 0 ? 6 : 0.95, lineCap: .round))
                 }
             }
 
@@ -1123,29 +1151,33 @@ private struct EnergyRingCanvas: View {
                 let p = min(1, burst / 1.0)
                 let ease = 1 - pow(1 - p, 3)
                 var ring = context
-                ring.blendMode = .plusLighter
+                if dark { ring.blendMode = .plusLighter }
                 let pulseRadius = 122 + CGFloat(ease) * 46
-                ring.opacity = Double(1 - p) * 0.8
+                ring.opacity = Double(1 - p) * (dark ? 0.8 : 0.6)
                 ring.stroke(Path(ellipseIn: CGRect(x: -pulseRadius, y: -pulseRadius, width: pulseRadius * 2, height: pulseRadius * 2)),
-                            with: .color(Color(hex: 0x7DD3FC)),
+                            with: .color(dark ? Color(hex: 0x7DD3FC) : Theme.blue),
                             style: StrokeStyle(lineWidth: 2.2))
 
-                var flash = context
-                flash.blendMode = .plusLighter
-                flash.opacity = Double(1 - p) * 0.22
-                let flashRect = CGRect(x: -90, y: -90, width: 180, height: 180)
-                flash.fill(Path(ellipseIn: flashRect),
-                           with: .radialGradient(Gradient(colors: [Color(hex: 0x7DD3FC), Color.clear]),
-                                                 center: .zero, startRadius: 0, endRadius: 90))
+                if dark {
+                    var flash = context
+                    flash.blendMode = .plusLighter
+                    flash.opacity = Double(1 - p) * 0.22
+                    let flashRect = CGRect(x: -90, y: -90, width: 180, height: 180)
+                    flash.fill(Path(ellipseIn: flashRect),
+                               with: .radialGradient(Gradient(colors: [Color(hex: 0x7DD3FC), Color.clear]),
+                                                     center: .zero, startRadius: 0, endRadius: 90))
+                }
 
-                for i in 0..<22 {
-                    let angle = Double(i) / 22 * tau + 0.15
+                for i in 0..<18 {
+                    let angle = Double(i) / 18 * tau + 0.15
                     let distance = 110 + CGFloat(ease) * CGFloat(38 + (i % 3) * 8)
                     let pt = CGPoint(x: cos(angle) * Double(distance), y: sin(angle) * Double(distance))
                     let dotSize: CGFloat = i % 4 == 0 ? 4.2 : 2.6
-                    let dotColor: Color = i % 3 == 0 ? Color(hex: 0xFFB169) : (i % 2 == 0 ? Color(hex: 0x7DD3FC) : Color.white)
+                    let dotColor: Color = i % 3 == 0
+                        ? (dark ? Color(hex: 0xFFB169) : Color(hex: 0xEA580C))
+                        : (i % 2 == 0 ? (dark ? Color(hex: 0x7DD3FC) : Theme.sky) : (dark ? Color.white : Theme.blue))
                     var dot = context
-                    dot.blendMode = .plusLighter
+                    if dark { dot.blendMode = .plusLighter }
                     dot.opacity = Double(1 - p)
                     dot.fill(Path(ellipseIn: CGRect(x: pt.x - dotSize / 2, y: pt.y - dotSize / 2, width: dotSize, height: dotSize)),
                              with: .color(dotColor))
@@ -1228,107 +1260,119 @@ struct TickCountdownRing: View {
 
 // MARK: - 长虹玻璃时钟
 
-/// 深色控制台风格：大号时间被竖直棱条分段偏折；拖动玻璃把手改变分割位置，点右上角切换细棱 / 宽棱。
+/// 长虹玻璃时钟：大号时间被竖直棱条分段偏折；拖动玻璃把手改变分割位置，点右上角切换细棱 / 宽棱。
+/// 自动适配深浅色，只有 Canvas 随时间每秒刷新，背景与把手不重复计算。
 struct FlutedGlassClock: View {
     @State private var divider: CGFloat = 0.58
     @State private var fine = false
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
+    private var ink: Color { dark ? .white : Color(hex: 0x0B0C10) }
+    private var subInk: Color { dark ? Color.white.opacity(0.62) : Color(hex: 0x0B0C10, alpha: 0.55) }
 
     var body: some View {
-        TimelineView(.periodic(from: Date(), by: 1)) { context in
-            GeometryReader { geo in
-                let edge = divider * geo.size.width
-                ZStack(alignment: .topLeading) {
-                    LinearGradient(colors: [Color(hex: 0x05070D), Color(hex: 0x0A1222), Color(hex: 0x0F2140)],
-                                   startPoint: .topLeading,
-                                   endPoint: .bottomTrailing)
+        GeometryReader { geo in
+            let edge = divider * geo.size.width
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: dark
+                    ? [Color(hex: 0x07090E), Color(hex: 0x0B1320), Color(hex: 0x0D1C30)]
+                    : [Color(hex: 0xFFFFFF), Color(hex: 0xF2F6FC), Color(hex: 0xE6EEF9)],
+                               startPoint: .topLeading,
+                               endPoint: .bottomTrailing)
 
-                    Circle()
-                        .fill(Color(hex: 0x38BDF8).opacity(0.24))
-                        .frame(width: 170, height: 170)
-                        .blur(radius: 44)
-                        .offset(x: -70, y: -70)
-                    Circle()
-                        .fill(Color(hex: 0x2563EB).opacity(0.30))
-                        .frame(width: 180, height: 180)
-                        .blur(radius: 46)
-                        .offset(x: geo.size.width - 100, y: geo.size.height - 90)
+                // 静态径向光晕：替代 blur，深浅色都保持中性
+                RadialGradient(colors: [Theme.sky.opacity(dark ? 0.16 : 0.14), Color.clear],
+                               center: .center, startRadius: 0, endRadius: 110)
+                    .frame(width: 220, height: 220)
+                    .position(x: 40, y: 30)
+                RadialGradient(colors: [Theme.blue.opacity(dark ? 0.20 : 0.12), Color.clear],
+                               center: .center, startRadius: 0, endRadius: 120)
+                    .frame(width: 240, height: 240)
+                    .position(x: geo.size.width - 40, y: geo.size.height - 30)
 
+                TimelineView(.periodic(from: Date(), by: 1)) { context in
                     Canvas { ctx, canvasSize in
-                        let date = context.date
-                        let timeString = Self.hourMinute(date)
-                        let dateString = "\(Fmt.dateLine(date)) · 现在"
+                        let ridge = min(canvasSize.width, max(8, edge))
                         let bigFont = Font.system(size: canvasSize.width * 0.205, weight: .bold, design: .rounded)
                         let smallFont = Font.system(size: max(11, canvasSize.width * 0.036), weight: .medium)
-                        let clock = Text(verbatim: timeString).font(bigFont).foregroundColor(.white)
-                        let sub = Text(verbatim: dateString).font(smallFont).foregroundColor(Color.white.opacity(0.62))
+                        let clock = Text(verbatim: Self.hourMinute(context.date)).font(bigFont).foregroundColor(ink)
+                        let sub = Text(verbatim: "\(Fmt.dateLine(context.date)) · 现在")
+                            .font(smallFont)
+                            .foregroundColor(subInk)
                         let center = CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.46)
                         let subPoint = CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.78)
 
+                        // 左侧：平面直读
                         var plain = ctx
-                        plain.clip(to: Path(CGRect(x: 0, y: 0, width: max(0, edge), height: canvasSize.height)))
+                        plain.clip(to: Path(CGRect(x: 0, y: 0, width: max(0, ridge), height: canvasSize.height)))
                         plain.draw(clock, at: center)
                         plain.draw(sub, at: subPoint)
 
-                        let step: CGFloat = fine ? 10 : 24
-                        let ridge = max(8, edge)
+                        // 右侧：棱条分段偏折（按 6/12pt 成带采样，比逐像素少 ~90% 文字绘制）
+                        let step: CGFloat = fine ? 14 : 28
+                        let bandWidth: CGFloat = fine ? 5 : 10
                         var x = ridge
                         while x < canvasSize.width {
                             let wave = sin((x - ridge) * 2 * CGFloat.pi / step)
-                            let cut = Path(CGRect(x: x, y: 0, width: 1.3, height: canvasSize.height))
+                            let cut = Path(CGRect(x: x, y: 0, width: bandWidth, height: canvasSize.height))
                             var band = ctx
                             band.clip(to: cut)
-                            band.draw(clock, at: CGPoint(x: center.x + wave * step * 0.26, y: center.y))
-                            band.draw(sub, at: CGPoint(x: subPoint.x + wave * step * 0.26, y: subPoint.y))
-                            band.fill(cut, with: .color(.white.opacity(Double((1 + wave) * 0.11))))
-                            if Int(x) % 3 == 0 {
-                                band.fill(cut, with: .color(Color(hex: 0x38BDF8).opacity(Double(max(0, wave) * 0.24))))
+                            band.draw(clock, at: CGPoint(x: center.x + wave * step * 0.24, y: center.y))
+                            band.draw(sub, at: CGPoint(x: subPoint.x + wave * step * 0.24, y: subPoint.y))
+                            band.fill(cut, with: .color(.white.opacity(Double((1 + wave) * 0.5) * (dark ? 0.20 : 0.62))))
+                            if wave > 0.35 {
+                                band.fill(cut, with: .color(Theme.sky.opacity(Double(wave) * (dark ? 0.20 : 0.16))))
                             }
-                            x += 1
+                            x += bandWidth
                         }
 
                         let lineRect = CGRect(x: ridge - 1, y: 0, width: 2, height: canvasSize.height)
-                        ctx.fill(Path(lineRect), with: .color(.white.opacity(0.26)))
+                        ctx.fill(Path(lineRect), with: .color(dark ? Color.white.opacity(0.24) : Color(hex: 0x0B0C10, alpha: 0.14)))
                         let glowRect = CGRect(x: ridge - 6, y: 0, width: 12, height: canvasSize.height)
-                        ctx.fill(Path(glowRect), with: .color(Color(hex: 0x38BDF8).opacity(0.08)))
+                        ctx.fill(Path(glowRect), with: .color(Theme.sky.opacity(dark ? 0.07 : 0.10)))
                     }
-
-                    Capsule()
-                        .fill(Material.ultraThinMaterial)
-                        .overlay(Capsule().fill(Color(hex: 0x0B1220).opacity(0.55)))
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.42), lineWidth: 0.8))
-                        .overlay(Capsule().fill(Color.white.opacity(0.9)).frame(width: 3, height: 34))
-                        .frame(width: 30, height: 68)
-                        .shadow(color: Color.black.opacity(0.5), radius: 8, x: 0, y: 4)
-                        .position(x: edge, y: geo.size.height / 2)
-                        .gesture(
-                            DragGesture(minimumDistance: 0, coordinateSpace: .named("fluted-clock"))
-                                .onChanged { value in
-                                    divider = min(0.9, max(0.16, value.location.x / max(1, geo.size.width)))
-                                }
-                        )
-
-                    HStack {
-                        labelPill("长虹玻璃")
-                        Spacer()
-                        Button(action: {
-                            Haptics.soft()
-                            withAnimation(.easeOut(duration: 0.2)) { fine.toggle() }
-                        }) {
-                            labelPill(fine ? "宽棱" : "细棱")
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(14)
                 }
-                .coordinateSpace(name: "fluted-clock")
+
+                // 玻璃把手：中性半透明，不再叠 Material
+                Capsule()
+                    .fill(LinearGradient(colors: dark
+                        ? [Color.white.opacity(0.22), Color.white.opacity(0.08)]
+                        : [Color.white.opacity(0.95), Color.white.opacity(0.72)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .overlay(Capsule().strokeBorder(dark ? Color.white.opacity(0.4) : Color.white.opacity(0.95), lineWidth: 0.8))
+                    .overlay(Capsule().fill(dark ? Color.white.opacity(0.92) : Color(hex: 0x0B0C10, alpha: 0.35))
+                        .frame(width: 3, height: 34))
+                    .frame(width: 30, height: 68)
+                    .shadow(color: Theme.shadow, radius: 8, x: 0, y: 4)
+                    .position(x: edge, y: geo.size.height / 2)
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named("fluted-clock"))
+                            .onChanged { value in
+                                divider = min(0.9, max(0.16, value.location.x / max(1, geo.size.width)))
+                            }
+                    )
+
+                HStack {
+                    labelPill("长虹玻璃")
+                    Spacer()
+                    Button(action: {
+                        Haptics.soft()
+                        withAnimation(.easeOut(duration: 0.2)) { fine.toggle() }
+                    }) {
+                        labelPill(fine ? "宽棱" : "细棱")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(14)
             }
+            .coordinateSpace(name: "fluted-clock")
         }
         .frame(height: 142)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
-                                         startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
-        .shadow(color: Color.black.opacity(0.55), radius: 20, x: 0, y: 12)
+            .strokeBorder(Theme.glassBorder, lineWidth: 0.8))
+        .shadow(color: Theme.shadow, radius: 14, x: 0, y: 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("玻璃时钟，当前时间")
     }
@@ -1336,11 +1380,11 @@ struct FlutedGlassClock: View {
     private func labelPill(_ text: String) -> some View {
         Text(text)
             .font(Theme.font(11, .semibold))
-            .foregroundColor(Color.white.opacity(0.88))
+            .foregroundColor(dark ? Color.white.opacity(0.88) : Color(hex: 0x0B0C10, alpha: 0.72))
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.white.opacity(0.10)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+            .background(Capsule().fill(dark ? Color.white.opacity(0.10) : Color.white.opacity(0.72)))
+            .overlay(Capsule().strokeBorder(dark ? Color.white.opacity(0.18) : Color.white.opacity(0.92), lineWidth: 0.5))
     }
 
     private static let formatter: DateFormatter = {
@@ -1369,6 +1413,12 @@ struct HoldRevealCard<Revealed: View>: View {
     @State private var progress: CGFloat = 0
     @State private var unlocked = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
+    private var ink: Color { dark ? .white : Color(hex: 0x0B0C10) }
+    private var ink2: Color { dark ? Color.white.opacity(0.62) : Color(hex: 0x0B0C10, alpha: 0.58) }
+    private var accent: Color { dark ? Color(hex: 0x6AFCDD) : Theme.blue }
 
     init(eyebrow: String,
          title: String,
@@ -1385,20 +1435,21 @@ struct HoldRevealCard<Revealed: View>: View {
     var body: some View {
         let revealedNow = holding && unlocked
         ZStack {
-            LinearGradient(colors: [Color(hex: 0x0B1220), Color(hex: 0x16233F), Color(hex: 0x0B1220)],
+            LinearGradient(colors: dark
+                ? [Color(hex: 0x0A0E16), Color(hex: 0x101A2C), Color(hex: 0x0A0E16)]
+                : [Color(hex: 0xFFFFFF), Color(hex: 0xF1F5FB), Color(hex: 0xFFFFFF)],
                            startPoint: .topLeading,
                            endPoint: .bottomTrailing)
 
-            Circle()
-                .fill(Color(hex: 0x38BDF8).opacity(0.34))
-                .frame(width: 180, height: 180)
-                .blur(radius: 46)
-                .offset(x: -110, y: -50)
-            Circle()
-                .fill(Color(hex: 0x6155F5).opacity(0.34))
-                .frame(width: 160, height: 160)
-                .blur(radius: 46)
-                .offset(x: 120, y: 60)
+            // 静态径向柔光，替代两颗大 blur 圆
+            RadialGradient(colors: [Theme.sky.opacity(dark ? 0.20 : 0.16), Color.clear],
+                           center: .center, startRadius: 0, endRadius: 130)
+                .frame(width: 260, height: 260)
+                .offset(x: -100, y: -40)
+            RadialGradient(colors: [Theme.indigo.opacity(dark ? 0.20 : 0.10), Color.clear],
+                           center: .center, startRadius: 0, endRadius: 120)
+                .frame(width: 240, height: 240)
+                .offset(x: 110, y: 50)
 
             if revealedNow {
                 Circle()
@@ -1414,31 +1465,31 @@ struct HoldRevealCard<Revealed: View>: View {
                 HStack(alignment: .center, spacing: 10) {
                     Image(systemName: revealedNow ? "lock.open.fill" : "lock.fill")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(revealedNow ? Color(hex: 0x6AFCDD) : Color.white.opacity(0.65))
+                        .foregroundColor(revealedNow ? accent : ink2)
                         .frame(width: 26, height: 26)
-                        .background(Circle().fill(Color.white.opacity(0.12)))
+                        .background(Circle().fill(Theme.fill))
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(eyebrow)
                             .font(Theme.font(11, .semibold))
-                            .foregroundColor(Color.white.opacity(0.55))
+                            .foregroundColor(ink2)
                             .tracking(0.6)
                         Text(title)
                             .font(Theme.font(15, .semibold))
-                            .foregroundColor(.white)
+                            .foregroundColor(ink)
                     }
 
                     Spacer(minLength: 0)
 
                     ZStack {
-                        Circle().stroke(Color.white.opacity(0.18), lineWidth: 2.5)
+                        Circle().stroke(Theme.fill2, lineWidth: 2.5)
                         Circle()
                             .trim(from: 0, to: progress)
-                            .stroke(Color(hex: 0x6AFCDD), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Image(systemName: revealedNow ? "checkmark" : "touchid")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(revealedNow ? Color(hex: 0x6AFCDD) : Color.white.opacity(0.85))
+                            .foregroundColor(revealedNow ? accent : ink2)
                     }
                     .frame(width: 30, height: 30)
                 }
@@ -1450,7 +1501,7 @@ struct HoldRevealCard<Revealed: View>: View {
                     } else {
                         Text(lockedText)
                             .font(Theme.font(18, .bold))
-                            .foregroundColor(Color.white.opacity(0.84))
+                            .foregroundColor(ink.opacity(0.86))
                             .blur(radius: 4.5)
                             .overlay(GrainOverlay().opacity(0.55))
                             .transition(.opacity)
@@ -1461,7 +1512,7 @@ struct HoldRevealCard<Revealed: View>: View {
 
                 Text(hint)
                     .font(Theme.font(12))
-                    .foregroundColor(Color.white.opacity(0.58))
+                    .foregroundColor(ink2)
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
             }
@@ -1470,8 +1521,8 @@ struct HoldRevealCard<Revealed: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
-        .shadow(color: Color(hex: 0x0B1220).opacity(0.35), radius: 16, x: 0, y: 10)
+            .strokeBorder(Theme.glassBorder, lineWidth: 0.8))
+        .shadow(color: Theme.shadow, radius: 14, x: 0, y: 8)
         .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .gesture(
             DragGesture(minimumDistance: 0)
@@ -1518,7 +1569,8 @@ private struct GrainOverlay: View {
                 seed = seed &* 6364136223846793005 &+ 1442695040888963407
                 let ry = Double((seed >> 33) & 0xFFFFFF) / Double(0xFFFFFF)
                 let rect = CGRect(x: rx * Double(size.width), y: ry * Double(size.height), width: 1.2, height: 1.2)
-                ctx.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.35)))
+                ctx.fill(Path(ellipseIn: rect),
+                         with: .color(Color.dynamic(light: 0x0B0C10, dark: 0xFFFFFF, lightAlpha: 0.22, darkAlpha: 0.35)))
             }
         }
         .blendMode(.overlay)
@@ -1535,19 +1587,28 @@ struct CloudBubbleItem: Identifiable {
     let label: String
 }
 
-/// 三枚圆形玻璃气泡默认融成一团，点「展开指数」拉开；点单个气泡切换主读数。
+/// 三枚中性玻璃气泡默认轻轻贴合，点「展开指数」或右上角加号拉开；点单个气泡切换主读数。
+/// 交互来自设计库「云层天气气泡」，配色改回黑白冷蓝规范的中性玻璃，不再整块偏蓝。
 struct CloudBubbleCluster: View {
     let eyebrow: String
     let title: String
     let defaultMain: String
     let defaultCaption: String
     let items: [CloudBubbleItem]
+    var footnote: String? = nil
+    var trailingIcon: String? = nil
+    var trailingBusy: Bool = false
+    var trailingAction: (() -> Void)? = nil
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var open = false
     @State private var selected: Int?
 
+    private var dark: Bool { scheme == .dark }
+    private var accent: Color { dark ? Theme.sky : Theme.blue }
     private var motion: Animation? {
-        reduceMotion ? nil : .spring(response: 0.54, dampingFraction: 0.74)
+        reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.76)
     }
 
     private var mainValue: String {
@@ -1565,8 +1626,8 @@ struct CloudBubbleCluster: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack {
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "cloud.fill")
                         .font(.system(size: 12, weight: .semibold))
@@ -1574,71 +1635,78 @@ struct CloudBubbleCluster: View {
                         .font(Theme.font(12, .semibold))
                         .tracking(0.6)
                 }
-                .foregroundColor(Color.white.opacity(0.84))
-                Spacer()
+                .foregroundColor(Theme.label2)
+
+                Spacer(minLength: 8)
+
+                if let icon = trailingIcon, let action = trailingAction {
+                    Button(action: {
+                        Haptics.tap()
+                        action()
+                    }) {
+                        Image(systemName: icon)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(Theme.label2)
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(Theme.fill))
+                            .rotationEffect(.degrees(trailingBusy ? 180 : 0))
+                            .animation(.easeInOut(duration: 0.4), value: trailingBusy)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("刷新天气")
+                }
+
                 Text(title)
                     .font(Theme.font(12, .medium))
-                    .foregroundColor(Color.white.opacity(0.62))
+                    .foregroundColor(Theme.label3)
+                    .lineLimit(1)
             }
 
             VStack(spacing: 2) {
                 Text(mainValue)
-                    .font(Theme.num(46))
-                    .foregroundColor(.white)
+                    .font(Theme.num(48))
+                    .foregroundColor(Theme.label)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
                 Text(mainCaption)
                     .font(Theme.font(13, .medium))
-                    .foregroundColor(Color.white.opacity(0.8))
+                    .foregroundColor(Theme.label2)
+                    .lineLimit(1)
             }
             .animation(motion, value: selected)
 
-            ZStack {
-                Capsule()
-                    .fill(Color.white.opacity(0.16))
-                    .frame(width: 190, height: 78)
-                    .blur(radius: 16)
-                    .opacity(open ? 0 : 0.9)
-
-                HStack(spacing: open ? 26 : 2) {
+            ZStack(alignment: .topTrailing) {
+                HStack(spacing: open ? 18 : -8) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        Button(action: {
-                            Haptics.soft()
-                            withAnimation(motion) {
-                                selected = selected == index ? nil : index
-                                open = true
-                            }
-                        }) {
-                            VStack(spacing: 3) {
-                                Image(systemName: item.icon)
-                                    .font(.system(size: 17, weight: .semibold))
-                                Text(item.value)
-                                    .font(Theme.num(17))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                Text(item.label)
-                                    .font(Theme.font(10, .medium))
-                                    .opacity(0.78)
-                            }
-                            .foregroundColor(.white)
-                            .frame(width: 74, height: 74)
-                            .background(
-                                ZStack {
-                                    Circle().fill(Material.ultraThinMaterial)
-                                    Circle().fill(Color.white.opacity(selected == index ? 0.32 : 0.16))
-                                }
-                            )
-                            .overlay(Circle().strokeBorder(Color.white.opacity(selected == index ? 0.78 : 0.32), lineWidth: 0.8))
-                            .shadow(color: Color.black.opacity(open ? 0.18 : 0.08), radius: open ? 12 : 6, x: 0, y: 6)
-                            .scaleEffect(selected == index ? 1.06 : 1)
-                            .offset(y: open && index == 1 ? -22 : 0)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(item.label) \(item.value)")
+                        bubble(index: index, item: item)
                     }
                 }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 20)
+
+                // 顶部小加号气泡：点一下展开 / 收拢指数
+                Button(action: toggleOpen) {
+                    ZStack {
+                        Circle().fill(
+                            LinearGradient(colors: dark
+                                ? [Color.white.opacity(0.20), Color.white.opacity(0.07)]
+                                : [Color.white.opacity(0.95), Color.white.opacity(0.72)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                        )
+                        Circle().strokeBorder(Theme.glassBorder, lineWidth: 0.7)
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(accent)
+                            .rotationEffect(.degrees(open ? 45 : 0))
+                    }
+                    .frame(width: 30, height: 30)
+                    .shadow(color: Theme.shadow, radius: 5, x: 0, y: 3)
+                }
+                .buttonStyle(PressableStyle())
+                .padding(.trailing, 2)
+                .accessibilityLabel(open ? "收拢指数" : "展开指数")
             }
-            .frame(height: 122)
+            .frame(height: 124)
 
             Button(action: {
                 Haptics.tap()
@@ -1648,42 +1716,124 @@ struct CloudBubbleCluster: View {
             }) {
                 HStack(spacing: 6) {
                     Text(open ? "收拢指数" : "展开指数")
-                    Image(systemName: open ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 11, weight: .semibold))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                        .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 .font(Theme.font(13, .semibold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 16)
-                .frame(height: 36)
-                .background(Capsule().fill(Color.white.opacity(0.16)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.6))
+                .foregroundColor(dark ? Color.white.opacity(0.92) : Theme.blue)
+                .padding(.horizontal, 18)
+                .frame(height: 38)
+                .background(
+                    Capsule().fill(dark ? Color.white.opacity(0.12) : Color.white.opacity(0.78))
+                )
+                .overlay(Capsule().strokeBorder(Theme.glassBorder, lineWidth: 0.6))
+                .shadow(color: Theme.shadow, radius: 6, x: 0, y: 3)
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel(open ? "收拢指数" : "展开指数")
+
+            if let footnote = footnote, !footnote.isEmpty {
+                Text(footnote)
+                    .font(Theme.font(11, .medium))
+                    .foregroundColor(Theme.label3)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .padding(18)
         .frame(maxWidth: .infinity)
         .background(
             ZStack {
-                LinearGradient(colors: [Color(hex: 0x1D4ED8), Color(hex: 0x2563EB), Color(hex: 0x6155F5)],
-                               startPoint: .topLeading,
-                               endPoint: .bottomTrailing)
-                Circle()
-                    .fill(Color(hex: 0x38BDF8).opacity(0.55))
-                    .frame(width: 190, height: 190)
-                    .blur(radius: 50)
-                    .offset(x: -120, y: -80)
-                Circle()
-                    .fill(Color(hex: 0xFF8D28).opacity(0.34))
-                    .frame(width: 160, height: 160)
-                    .blur(radius: 50)
-                    .offset(x: 130, y: 90)
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(LinearGradient(colors: [Theme.glassTop, Theme.glassBottom],
+                                         startPoint: .topLeading,
+                                         endPoint: .bottomTrailing))
+                RadialGradient(colors: [Theme.sky.opacity(dark ? 0.10 : 0.09), Color.clear],
+                               center: .topLeading, startRadius: 0, endRadius: 220)
+                RadialGradient(colors: [Theme.k3.opacity(0.7), Color.clear],
+                               center: .bottomTrailing, startRadius: 0, endRadius: 200)
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8))
-        .shadow(color: Color(hex: 0x1D4ED8).opacity(0.28), radius: 18, x: 0, y: 10)
+            .strokeBorder(Theme.glassBorder, lineWidth: 0.7))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
+            .strokeBorder(LinearGradient(stops: [
+                .init(color: Theme.glassHighlight, location: 0),
+                .init(color: Color.clear, location: 0.5)
+            ], startPoint: .top, endPoint: .bottom), lineWidth: 0.7))
+        .shadow(color: Theme.shadow, radius: 14, x: 0, y: 8)
+    }
+
+    private func bubble(index: Int, item: CloudBubbleItem) -> some View {
+        let isSelected = selected == index
+        return Button(action: {
+            Haptics.soft()
+            withAnimation(motion) {
+                selected = isSelected ? nil : index
+                open = true
+            }
+        }) {
+            VStack(spacing: 2) {
+                Image(systemName: item.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(isSelected ? accent : Theme.label2)
+                Text(item.value)
+                    .font(Theme.num(17))
+                    .foregroundColor(Theme.label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                Text(item.label)
+                    .font(Theme.font(10, .medium))
+                    .foregroundColor(Theme.label2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(width: 84, height: 84)
+            .background(
+                ZStack {
+                    Circle().fill(
+                        LinearGradient(colors: dark
+                            ? [Color.white.opacity(isSelected ? 0.24 : 0.17), Color.white.opacity(isSelected ? 0.10 : 0.055)]
+                            : [Color.white.opacity(isSelected ? 1.0 : 0.95), Color.white.opacity(isSelected ? 0.80 : 0.62)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    Circle().fill(
+                        RadialGradient(colors: [Color.white.opacity(dark ? 0.20 : 0.65), Color.clear],
+                                       center: .topLeading, startRadius: 0, endRadius: 56)
+                    )
+                    if isSelected {
+                        Circle().fill(accent.opacity(dark ? 0.14 : 0.08))
+                    }
+                }
+            )
+            .overlay(
+                Circle().strokeBorder(Theme.glassBorder, lineWidth: 0.8)
+            )
+            .overlay(
+                Circle().strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(dark ? 0.55 : 0.98), Color.clear],
+                                   startPoint: .top, endPoint: .center),
+                    lineWidth: 0.8
+                )
+            )
+            .overlay(
+                Circle().strokeBorder(isSelected ? accent.opacity(0.85) : Color.clear, lineWidth: 1.5)
+            )
+            .shadow(color: Theme.shadow, radius: isSelected ? 10 : 7, x: 0, y: 5)
+            .scaleEffect(isSelected ? 1.05 : 1)
+            .offset(y: open && index == 1 ? -20 : 0)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(item.label) \(item.value)")
+    }
+
+    private func toggleOpen() {
+        Haptics.tap()
+        withAnimation(motion) {
+            open.toggle()
+        }
     }
 }
 
@@ -1735,7 +1885,7 @@ struct TidalLevelBar: View {
             if reduceMotion {
                 TidalTube(level: level, phase: 0)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                     TidalTube(level: level, phase: context.date.timeIntervalSinceReferenceDate * 2.4)
                 }
             }
@@ -1765,10 +1915,9 @@ private struct TidalTube: View {
                     .fill(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0)],
                                          startPoint: .top,
                                          endPoint: .bottom))
-                    .frame(width: w * 0.26, height: h * 0.68)
+                    .frame(width: w * 0.22, height: h * 0.64)
                     .offset(x: -w * 0.16)
-                    .blur(radius: 3)
-                    .opacity(0.5)
+                    .opacity(0.38)
 
                 VStack {
                     ForEach(0..<5, id: \.self) { i in
@@ -1886,10 +2035,11 @@ struct VoiceAuroraPanel: View {
 
     @ViewBuilder
     private var aurora: some View {
-        if reduceMotion {
+        // 只有真正在听的时候才逐帧流动；空闲/转写时用一帧静态极光，省掉常驻 24fps 开销
+        if reduceMotion || phase != .listening {
             auroraLayer(time: 0.8)
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                 auroraLayer(time: context.date.timeIntervalSinceReferenceDate)
             }
         }
@@ -1930,7 +2080,7 @@ private struct VoiceBars: View {
             if reduceMotion || !active {
                 bars(time: 0, energy: active ? max(0.2, level) : 0.12)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                     bars(time: context.date.timeIntervalSinceReferenceDate,
                          energy: max(0.18, min(1.1, level * 1.3 + 0.12)))
                 }

@@ -32,9 +32,9 @@ extension Color {
 }
 
 enum Theme {
-    // 背景与文字
-    static let bg = Color.dynamic(light: 0xF2F2F7, dark: 0x000000)
-    static let card = Color.dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
+    // 背景与文字（浅色纸白 / 深色墨黑，冷蓝只留给焦点）
+    static let bg = Color.dynamic(light: 0xF8F9FB, dark: 0x050608)
+    static let card = Color.dynamic(light: 0xFFFFFF, dark: 0x14161B)
     static let label = Color.dynamic(light: 0x000000, dark: 0xFFFFFF)
     static let label2 = Color.dynamic(light: 0x3C3C43, dark: 0xEBEBF5, lightAlpha: 0.6, darkAlpha: 0.6)
     static let label3 = Color.dynamic(light: 0x3C3C43, dark: 0xEBEBF5, lightAlpha: 0.3, darkAlpha: 0.3)
@@ -43,37 +43,47 @@ enum Theme {
     static let fill2 = Color.dynamic(light: 0x787880, dark: 0x787880, lightAlpha: 0.18, darkAlpha: 0.32)
     static let segment = Color.dynamic(light: 0xFFFFFF, dark: 0x636366)
 
-    // 玻璃
+    // 玻璃（中性白玻璃，不再偏蓝）
     /// 毛玻璃卡片填充，对应 HTML 的 --gcard
     static let glass = Color(UIColor { trait in
-        UIColor.white.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.075 : 0.52)
+        UIColor.white.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.065 : 0.62)
+    })
+    /// 卡片玻璃的纵向渐变两端
+    static let glassTop = Color(UIColor { trait in
+        UIColor.white.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.105 : 0.88)
+    })
+    static let glassBottom = Color(UIColor { trait in
+        UIColor.white.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.045 : 0.58)
     })
     /// 底部 tab bar / 浮动按钮的玻璃，对应 HTML 的 --glass
     static let tabGlass = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(hex: 0x2C2C2E, alpha: 0.6)
-            : UIColor.white.withAlphaComponent(0.62)
+            ? UIColor(hex: 0x14161B, alpha: 0.72)
+            : UIColor.white.withAlphaComponent(0.72)
     })
     static let glassBorder = Color(UIColor { trait in
-        UIColor.white.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.14 : 0.75)
+        trait.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.13)
+            : UIColor(hex: 0x0B0C10, alpha: 0.08)
     })
     /// 顶部内高光，对应 --gshadow 的 inset 0 1px 0
     static let glassHighlight = Color(UIColor { trait in
-        UIColor.white.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.16 : 0.95)
+        UIColor.white.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.16 : 0.98)
     })
     static let navBg = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(hex: 0x000000, alpha: 0.7)
-            : UIColor(hex: 0xF2F2F7, alpha: 0.72)
+            ? UIColor(hex: 0x050608, alpha: 0.72)
+            : UIColor(hex: 0xF8F9FB, alpha: 0.78)
     })
     static let shadow = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor.black.withAlphaComponent(0.7)
-            : UIColor(hex: 0x28468C, alpha: 0.25)
+            ? UIColor.black.withAlphaComponent(0.5)
+            : UIColor.black.withAlphaComponent(0.08)
     })
 
-    // 强调色
-    static let blue = Color(hex: 0x0088FF)
+    // 强调色（冷蓝 #2563EB / #38BDF8 只用于小焦点）
+    static let blue = Color(hex: 0x2563EB)
+    static let sky = Color(hex: 0x38BDF8)
     static let red = Color(hex: 0xFF383C)
     static let orange = Color(hex: 0xFF8D28)
     static let green = Color(hex: 0x34C759)
@@ -81,11 +91,11 @@ enum Theme {
     static let gray = Color(hex: 0x8E8E93)
     static let pink = Color(hex: 0xFF375F)
 
-    // 背景光斑
-    static let k1 = Color(hex: 0x0088FF, alpha: 0.34)
-    static let k2 = Color(hex: 0x6155F5, alpha: 0.28)
-    static let k3 = Color(hex: 0xFF8D28, alpha: 0.26)
-    static let k4 = Color(hex: 0x00C8E6, alpha: 0.28)
+    // 背景光斑（很淡，浅色几乎不可见）
+    static let k1 = Color.dynamic(light: 0xDCE8FA, dark: 0x0E2A52, lightAlpha: 0.55, darkAlpha: 0.55)
+    static let k2 = Color.dynamic(light: 0xE7E4FA, dark: 0x1B1840, lightAlpha: 0.45, darkAlpha: 0.40)
+    static let k3 = Color.dynamic(light: 0xFAF0E2, dark: 0x2E1E0C, lightAlpha: 0.45, darkAlpha: 0.30)
+    static let k4 = Color.dynamic(light: 0xE1F1F7, dark: 0x0C2A33, lightAlpha: 0.45, darkAlpha: 0.35)
 
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
@@ -214,41 +224,35 @@ enum Haptics {
 }
 
 struct AuroraBackground: View {
-    @State private var drift = false
-
     var body: some View {
-        ZStack {
-            Theme.bg
+        GeometryReader { geo in
+            ZStack {
+                Theme.bg
 
-            // 光斑先离屏合成成一层，再整体做很慢的位移/缩放，
-            // 避免每帧重算 4 个大 blur 造成滚动卡顿。
-            GeometryReader { geo in
-                ZStack {
-                    blob(Theme.k1, size: 300)
-                        .position(x: 50, y: 80)
-                    blob(Theme.k2, size: 280)
-                        .position(x: geo.size.width - 20, y: 390)
-                    blob(Theme.k3, size: 300)
-                        .position(x: 60, y: 670)
-                    blob(Theme.k4, size: 260)
-                        .position(x: geo.size.width - 50, y: geo.size.height - 70)
-                }
-                .drawingGroup()
-                .scaleEffect(drift ? 1.04 : 1)
-                .offset(x: drift ? 8 : -8, y: drift ? 10 : -10)
+                // 用径向渐变代替大半径 blur：静态、零逐帧重算，滚动更稳
+                RadialGradient(colors: [Theme.k1, Color.clear],
+                               center: .center, startRadius: 0, endRadius: 260)
+                    .frame(width: 520, height: 520)
+                    .position(x: 40, y: 90)
+
+                RadialGradient(colors: [Theme.k2, Color.clear],
+                               center: .center, startRadius: 0, endRadius: 240)
+                    .frame(width: 480, height: 480)
+                    .position(x: geo.size.width - 20, y: 420)
+
+                RadialGradient(colors: [Theme.k3, Color.clear],
+                               center: .center, startRadius: 0, endRadius: 240)
+                    .frame(width: 480, height: 480)
+                    .position(x: 50, y: 720)
+
+                RadialGradient(colors: [Theme.k4, Color.clear],
+                               center: .center, startRadius: 0, endRadius: 220)
+                    .frame(width: 440, height: 440)
+                    .position(x: geo.size.width - 40, y: geo.size.height - 80)
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .animation(.easeInOut(duration: 19).repeatForever(autoreverses: true), value: drift)
-        .onAppear { drift = true }
-    }
-
-    private func blob(_ color: Color, size: CGFloat) -> some View {
-        Circle()
-            .fill(color)
-            .frame(width: size, height: size)
-            .blur(radius: 64)
     }
 }
 
@@ -259,15 +263,16 @@ struct GlassCard: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return content
-            // 先模糊背板、再盖一层半透明白膜，和 HTML 的 backdrop-filter + --gcard 一致
+            // 中性半透明白玻璃：不用 Material 逐帧模糊，滚动不掉帧，也不再发蓝
             .background(
-                ZStack {
-                    shape.fill(Material.ultraThinMaterial)
-                    shape.fill(Theme.glass)
-                }
+                shape.fill(
+                    LinearGradient(colors: [Theme.glassTop, Theme.glassBottom],
+                                   startPoint: .topLeading,
+                                   endPoint: .bottomTrailing)
+                )
             )
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.glassBorder, lineWidth: 0.5))
+            .overlay(shape.strokeBorder(Theme.glassBorder, lineWidth: 0.6))
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(stops: [
@@ -275,10 +280,10 @@ struct GlassCard: ViewModifier {
                         Gradient.Stop(color: Theme.glassHighlight.opacity(0.35), location: 0.3),
                         Gradient.Stop(color: Color.clear, location: 0.62)
                     ], startPoint: .top, endPoint: .bottom),
-                    lineWidth: 0.5
+                    lineWidth: 0.6
                 )
             )
-            .shadow(color: shadow ? Theme.shadow : .clear, radius: 18, x: 0, y: 10)
+            .shadow(color: shadow ? Theme.shadow : .clear, radius: 14, x: 0, y: 8)
     }
 }
 

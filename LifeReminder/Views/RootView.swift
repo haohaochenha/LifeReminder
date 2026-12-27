@@ -46,7 +46,7 @@ struct RootView: View {
         .onPreferenceChange(ScrollOffsetKey.self) { value in
             chrome.update(value)
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(settings.colorScheme)
         .onAppear(perform: bootstrap)
         .onChange(of: store.tasks) { _ in
             store.syncNotifications(enabled: settings.notifyEnabled)
@@ -185,7 +185,7 @@ struct RootView: View {
                     .background(
                         ZStack {
                             Theme.bg
-                            LinearGradient(colors: [Color(hex: 0x38BDF8).opacity(0.08), Color.clear],
+                            LinearGradient(colors: [Theme.sky.opacity(0.06), Color.clear],
                                            startPoint: .top,
                                            endPoint: .center)
                         }
@@ -193,7 +193,7 @@ struct RootView: View {
                     .clipShape(TopRoundedShape(radius: 38))
                     .overlay(
                         TopRoundedShape(radius: 38)
-                            .stroke(Color.white.opacity(0.35), lineWidth: 0.6)
+                            .stroke(Theme.glassBorder, lineWidth: 0.6)
                     )
                     .shadow(color: Color.black.opacity(0.22), radius: 30, x: 0, y: -8)
                     .ignoresSafeArea(edges: .bottom)
@@ -361,49 +361,53 @@ private struct TabBarView: View {
 
     var body: some View {
         let mini = miniState.mini
-        HStack(spacing: 0) {
+        // 伸缩式底部导航：选中项横向展开露出标题，其余只留图标
+        HStack(spacing: 4) {
             ForEach(AppTab.allCases) { item in
+                let active = tab == item
                 Button(action: { onSelect(item) }) {
-                    VStack(spacing: 2) {
+                    HStack(spacing: 6) {
                         Image(systemName: item.icon)
-                            .font(.system(size: 24, weight: .regular))
-                        Text(item.title)
-                            .font(Theme.font(10.5, .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(height: mini ? 0 : 14)
-                            .clipped()
-                            .opacity(mini ? 0 : 1)
+                            .font(.system(size: 21, weight: active ? .semibold : .regular))
+                        if active && !mini {
+                            Text(item.title)
+                                .font(Theme.font(12.5, .semibold))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .transition(.opacity.combined(with: .scale(scale: 0.82, anchor: .leading)))
+                        }
                     }
-                    .foregroundColor(tab == item ? .white : Theme.label2)
-                    .scaleEffect(tab == item ? 1.04 : 1)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: mini ? 44 : 56)
+                    .foregroundColor(active ? .white : Theme.label2)
+                    .padding(.horizontal, active ? 18 : 0)
+                    .frame(maxWidth: active ? nil : .infinity)
+                    .frame(height: mini ? 42 : 50)
                     .background {
-                        if tab == item {
+                        if active {
                             ZStack {
                                 Capsule()
                                     .fill(
-                                        LinearGradient(colors: [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
+                                        LinearGradient(colors: [Theme.sky, Theme.blue],
                                                        startPoint: .topLeading,
                                                        endPoint: .bottomTrailing)
                                     )
                                 Capsule()
                                     .fill(
-                                        LinearGradient(colors: [Color.white.opacity(0.42), Color.clear],
+                                        LinearGradient(colors: [Color.white.opacity(0.38), Color.clear],
                                                        startPoint: .top,
                                                        endPoint: .center)
                                     )
                                 Capsule()
-                                    .strokeBorder(Color.white.opacity(0.5), lineWidth: 0.5)
+                                    .strokeBorder(Color.white.opacity(0.46), lineWidth: 0.5)
                             }
                             .matchedGeometryEffect(id: "tabPill", in: ns)
-                            .shadow(color: Color(hex: 0x2563EB).opacity(0.35), radius: 10, x: 0, y: 5)
+                            .shadow(color: Theme.blue.opacity(0.28), radius: 8, x: 0, y: 4)
                         }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
         .padding(4)
@@ -414,11 +418,11 @@ private struct TabBarView: View {
             }
         )
         .overlay(Capsule().strokeBorder(Theme.glassBorder, lineWidth: 0.5))
-        .shadow(color: Theme.shadow, radius: 18, x: 0, y: 10)
+        .shadow(color: Theme.shadow, radius: 16, x: 0, y: 8)
         .padding(.horizontal, 21)
         .padding(.bottom, 14)
         .scaleEffect(mini ? 0.94 : 1, anchor: .bottom)
         .animation(.spring(response: 0.45, dampingFraction: 0.88), value: mini)
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: tab)
+        .animation(.spring(response: 0.42, dampingFraction: 0.8), value: tab)
     }
 }
