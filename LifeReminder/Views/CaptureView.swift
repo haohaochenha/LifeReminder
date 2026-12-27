@@ -13,6 +13,7 @@ struct CaptureView: View {
     @State private var sessionIdeaId: UUID?
     @State private var alertMessage = ""
     @State private var showAlert = false
+    @State private var showTools = false
 
     let openSettings: () -> Void
     let toast: (String, Bool) -> Void
@@ -29,6 +30,10 @@ struct CaptureView: View {
                 header
                 composer
                 actionRow
+
+                if isParsing {
+                    aiThinkingCard
+                }
 
                 if !settings.hasDeepSeek {
                     keyHint
@@ -104,69 +109,229 @@ struct CaptureView: View {
                     .font(Theme.font(16))
                     .foregroundColor(Theme.label)
                     .accentColor(Theme.blue)
-                    .frame(minHeight: 112, maxHeight: 160)
+                    .frame(minHeight: 108, maxHeight: 156)
                     .padding(.horizontal, -4)
             }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Theme.fill.opacity(0.75))
+            )
+            .overlay(
+                BorderBeam(radius: 20, fast: beamFast)
+                    .opacity(beamDimmed ? 0.45 : 1)
+            )
 
-            WaveformView(isRecording: recorder.isRecording)
-                .frame(height: 44)
+            VoiceAuroraPanel(phase: voicePhase,
+                             level: recorder.level,
+                             durationText: recorder.isRecording ? Fmt.clock(recorder.duration) : "",
+                             title: recordTitle,
+                             subtitle: recordSubtitle)
 
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(recordTitle)
+                Button(action: {
+                    Haptics.tap()
+                    withAnimation(.spring(response: 0.44, dampingFraction: 0.74)) {
+                        showTools.toggle()
+                    }
+                }) {
+                    plusButton
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showTools ? "收起快捷功能" : "展开快捷功能")
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(showTools ? "选一个快捷功能" : recordHintTitle)
                         .font(Theme.font(13, .semibold))
-                        .foregroundColor(recorder.isRecording ? Theme.red : Theme.label2)
-                    Text(recordSubtitle)
+                        .foregroundColor(showTools ? Theme.blue : Theme.label2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(showTools ? "再点小加号可以收起来" : "点加号展开，按住右侧按钮说话")
                         .font(Theme.font(12))
                         .foregroundColor(Theme.label3)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
-                Spacer(minLength: 4)
+
+                Spacer(minLength: 0)
                 recordButton
+            }
+
+            if showTools {
+                toolPanel
             }
         }
         .padding(18)
         .glassCard(radius: 26)
     }
 
+    private var beamFast: Bool {
+        isParsing || isTranscribing || recorder.isRecording
+    }
+
+    private var beamDimmed: Bool {
+        trimmedText.isEmpty && !recorder.isRecording && !isTranscribing && !isParsing
+    }
+
+    private var voicePhase: VoicePanelPhase {
+        if recorder.isRecording { return .listening }
+        if isTranscribing { return .transcribing }
+        return .idle
+    }
+
     private var recordTitle: String {
-        if recorder.isRecording { return "正在录音 · \(Fmt.clock(recorder.duration))" }
-        if isTranscribing { return "正在上传并转写…" }
-        return "按住说话"
+        if recorder.isRecording { return "正在聆听" }
+        if isTranscribing { return "正在转写" }
+        return "语音输入"
     }
 
     private var recordSubtitle: String {
-        if recorder.isRecording { return "松开结束，自动转成文字" }
-        if isTranscribing { return "音频会被上传到阿里云百炼完成转写" }
+        if recorder.isRecording { return "松开自动结束，转成文字放进输入框" }
+        if isTranscribing { return "音频会上传到阿里云百炼，马上就好" }
         if !settings.hasDashScope { return "先在设置里填写百炼 API Key" }
-        return "松开结束，自动转成文字"
+        return "按住右下角按钮说话，声量会点亮极光"
+    }
+
+    private var recordHintTitle: String {
+        if recorder.isRecording { return "正在录音 · 松开结束" }
+        if isTranscribing { return "正在转成文字…" }
+        return "按住说话"
+    }
+
+    // MARK: - 小加号 & 快捷功能
+
+    private var plusButton: some View {
+        ZStack {
+            Circle().fill(Theme.fill)
+            Circle().strokeBorder(Theme.separator.opacity(0.7), lineWidth: 0.6)
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(Theme.blue)
+                .rotationEffect(.degrees(showTools ? 45 : 0))
+        }
+        .frame(width: 44, height: 44)
+        .scaleEffect(showTools ? 1.04 : 1)
+        .animation(.spring(response: 0.38, dampingFraction: 0.68), value: showTools)
+    }
+
+    private var toolPanel: some View {
+        HStack(spacing: 8) {
+            toolBubble(icon: "sparkles", title: "AI 拆解", tint: Theme.blue) {
+                guard !trimmedText.isEmpty else {
+                    toast("先写一句或说一句", false)
+                    return
+                }
+                withAnimation(.easeOut(duration: 0.2)) { showTools = false }
+                parseText()
+            }
+            toolBubble(icon: "bookmark.fill", title: "存为想法", tint: Theme.orange) {
+                guard !trimmedText.isEmpty else {
+                    toast("先写一句或说一句", false)
+                    return
+                }
+                withAnimation(.easeOut(duration: 0.2)) { showTools = false }
+                saveAsIdea()
+            }
+            toolBubble(icon: "clock.arrow.circlepath", title: "最近想法", tint: Theme.indigo) {
+                withAnimation(.easeOut(duration: 0.2)) { showTools = false }
+                fillLatestIdea()
+            }
+            toolBubble(icon: "xmark", title: "清空", tint: Theme.gray) {
+                Haptics.soft()
+                withAnimation(.easeOut(duration: 0.2)) {
+                    text = ""
+                    lastSource = .text
+                }
+                toast("已清空输入", true)
+            }
+        }
+        .padding(.top, 2)
+        .transition(.asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .bottomLeading)),
+            removal: .opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading))
+        ))
+    }
+
+    private func toolBubble(icon: String,
+                            title: String,
+                            tint: Color,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: {
+            Haptics.soft()
+            action()
+        }) {
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle().fill(tint.opacity(0.13))
+                    Circle().strokeBorder(tint.opacity(0.2), lineWidth: 0.5)
+                    Image(systemName: icon)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(tint)
+                }
+                .frame(width: 44, height: 44)
+                Text(title)
+                    .font(Theme.font(11, .medium))
+                    .foregroundColor(Theme.label2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Theme.fill.opacity(0.6))
+            )
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(title)
     }
 
     private var recordButton: some View {
         ZStack {
             if recorder.isRecording {
                 Circle()
-                    .stroke(Theme.red.opacity(0.22), lineWidth: 6)
-                    .frame(width: 96, height: 96)
+                    .stroke(Theme.red.opacity(0.24), lineWidth: 5)
+                    .frame(width: 82, height: 82)
+                Circle()
+                    .fill(Theme.red.opacity(0.14))
+                    .frame(width: 70, height: 70)
+                    .scaleEffect(1.12)
             }
             Circle()
-                .fill(Theme.fill)
-                .frame(width: 76, height: 76)
-            Circle()
-                .strokeBorder(Theme.fill2, lineWidth: 2)
-                .frame(width: 76, height: 76)
+                .fill(
+                    LinearGradient(
+                        colors: recorder.isRecording
+                            ? [Color(hex: 0xFF6B6E), Color(hex: 0xFF383C)]
+                            : [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: 68, height: 68)
+                .overlay(
+                    Circle()
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.45), Color.clear],
+                                             startPoint: .top,
+                                             endPoint: .center))
+                )
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 0.7))
+                .shadow(color: (recorder.isRecording ? Theme.red : Color(hex: 0x2563EB)).opacity(0.35),
+                        radius: 10, x: 0, y: 5)
 
             if isTranscribing {
                 ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: Theme.red))
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+            } else if recorder.isRecording {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.white)
+                    .frame(width: 22, height: 22)
             } else {
-                RoundedRectangle(cornerRadius: recorder.isRecording ? 7 : 12, style: .continuous)
-                    .fill(Theme.red)
-                    .frame(width: recorder.isRecording ? 24 : 26,
-                           height: recorder.isRecording ? 24 : 26)
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(.white)
             }
         }
-        .frame(width: 96, height: 96)
+        .frame(width: 86, height: 86)
         .scaleEffect(recorder.isRecording ? 1.04 : 1)
         .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
         .contentShape(Circle())
@@ -175,6 +340,71 @@ struct CaptureView: View {
                 .onChanged { _ in beginRecording() }
                 .onEnded { _ in endRecording() }
         )
+        .accessibilityLabel(isTranscribing ? "正在转写" : recorder.isRecording ? "松开结束录音" : "按住录音")
+    }
+
+    // MARK: - AI 思考粒子球
+
+    private var aiThinkingCard: some View {
+        TimelineView(.periodic(from: Date(), by: 0.9)) { context in
+            let tick = Int(context.date.timeIntervalSinceReferenceDate / 0.9)
+            let captions = ["正在理解你的意思…", "拆出时间和事项…", "整理优先级，马上就好…"]
+            HStack(spacing: 16) {
+                ThinkingOrbView(mode: tick % 2 == 0 ? .thinking : .aggregating, size: 104)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("AI 正在思考")
+                        .font(Theme.font(16, .semibold))
+                        .foregroundColor(.white)
+                    Text(captions[tick % captions.count])
+                        .font(Theme.font(12))
+                        .foregroundColor(Color.white.opacity(0.68))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("已收到 \(trimmedText.count) 个字")
+                        .font(Theme.font(11))
+                        .foregroundColor(Color.white.opacity(0.42))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+        }
+        .frame(maxWidth: .infinity)
+        .background(
+            ZStack {
+                LinearGradient(colors: [Color(hex: 0x0B1220), Color(hex: 0x111C33)],
+                               startPoint: .topLeading,
+                               endPoint: .bottomTrailing)
+                Circle()
+                    .fill(Color(hex: 0x38BDF8).opacity(0.28))
+                    .frame(width: 160, height: 160)
+                    .blur(radius: 44)
+                    .offset(x: -120, y: -40)
+                Circle()
+                    .fill(Color(hex: 0x6155F5).opacity(0.3))
+                    .frame(width: 150, height: 150)
+                    .blur(radius: 44)
+                    .offset(x: 130, y: 50)
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(BorderBeam(radius: 26, fast: true))
+        .shadow(color: Color(hex: 0x0B1220).opacity(0.32), radius: 16, x: 0, y: 10)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("AI 正在思考，正在拆解你的想法")
+    }
+
+    private func fillLatestIdea() {
+        guard let idea = store.latestIdeas.first else {
+            toast("还没有想法可以填入", false)
+            return
+        }
+        withAnimation(.easeOut(duration: 0.2)) {
+            text = idea.text
+            lastSource = idea.source
+        }
+        Haptics.soft()
+        toast("已填入最近想法", true)
     }
 
     // MARK: - Actions

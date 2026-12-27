@@ -34,8 +34,10 @@ struct TodayView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 header
+                FlutedGlassClock()
                 heroCard
                 tiles
+                summaryReveal
 
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle(title: "纪念日", actionTitle: "添加", action: addAnniversary)
@@ -89,11 +91,12 @@ struct TodayView: View {
     @ViewBuilder
     private var heroContent: some View {
         if let next = store.nextTask {
+            let ratio = min(1, max(0, next.progress))
             VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 18) {
-                    RingProgress(progress: next.progress)
+                HStack(alignment: .center, spacing: 16) {
+                    TickCountdownRing(secondsLeft: next.secondsLeft, size: 134)
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 7) {
                         HStack(spacing: 6) {
                             Circle()
                                 .fill(next.priority.color)
@@ -101,6 +104,7 @@ struct TodayView: View {
                             Text("下一件事")
                                 .font(Theme.font(13, .semibold))
                                 .foregroundColor(Theme.label2)
+                            Spacer(minLength: 0)
                         }
 
                         Text(next.title)
@@ -109,9 +113,10 @@ struct TodayView: View {
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        countdownRow(next)
-
                         HStack(spacing: 5) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Theme.label3)
                             Text(Fmt.due(next.dueDate))
                                 .font(Theme.font(13))
                                 .foregroundColor(Theme.label2)
@@ -123,7 +128,18 @@ struct TodayView: View {
                                 .foregroundColor(next.priority.color)
                         }
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.78)
+
+                        HStack(spacing: 5) {
+                            Image(systemName: "bell.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(Theme.blue)
+                            Text(next.remindText)
+                                .font(Theme.font(13))
+                                .foregroundColor(Theme.label2)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+                        }
                     }
 
                     Spacer(minLength: 0)
@@ -132,20 +148,28 @@ struct TodayView: View {
 
                 CellDivider(inset: 18)
 
-                HStack(spacing: 6) {
-                    Image(systemName: "bell.fill")
-                        .font(.system(size: 12))
-                        .foregroundColor(Theme.blue)
-                    Text(next.remindText)
-                        .font(Theme.font(13))
-                        .foregroundColor(Theme.label2)
-                    Spacer()
-                    Text("临近进度")
+                HStack(spacing: 10) {
+                    Text("已过")
                         .font(Theme.font(12))
                         .foregroundColor(Theme.label3)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.fill)
+                            Capsule()
+                                .fill(LinearGradient(colors: [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
+                                                     startPoint: .leading,
+                                                     endPoint: .trailing))
+                                .frame(width: max(6, geo.size.width * CGFloat(ratio)))
+                        }
+                    }
+                    .frame(height: 5)
+                    Text("\(Int((ratio * 100).rounded()))%")
+                        .font(Theme.num(12))
+                        .foregroundColor(Theme.label2)
+                        .frame(minWidth: 34, alignment: .trailing)
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 11)
+                .padding(.vertical, 12)
             }
             .glassCard(radius: 28)
         } else {
@@ -173,38 +197,6 @@ struct TodayView: View {
         }
     }
 
-    private func countdownRow(_ task: TaskItem) -> some View {
-        let parts = Fmt.countdown(task.secondsLeft)
-        return HStack(alignment: .firstTextBaseline, spacing: 2) {
-            if task.secondsLeft <= 0 {
-                Text("已到时间")
-                    .font(Theme.font(22, .bold))
-                    .foregroundColor(Theme.red)
-            } else {
-                Text(String(format: "%02d", parts.hours))
-                    .font(Theme.num(30))
-                    .foregroundColor(Theme.blue)
-                Text("时")
-                    .font(Theme.font(12, .medium))
-                    .foregroundColor(Theme.label2)
-                Text(String(format: "%02d", parts.minutes))
-                    .font(Theme.num(30))
-                    .foregroundColor(Theme.blue)
-                Text("分")
-                    .font(Theme.font(12, .medium))
-                    .foregroundColor(Theme.label2)
-                Text(String(format: "%02d", parts.seconds))
-                    .font(Theme.num(30))
-                    .foregroundColor(Theme.blue)
-                Text("秒后")
-                    .font(Theme.font(12, .medium))
-                    .foregroundColor(Theme.label2)
-            }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-    }
-
     // MARK: - Tiles
 
     private var tiles: some View {
@@ -220,14 +212,41 @@ struct TodayView: View {
                 }
             }
             HStack(spacing: 10) {
-                StatTile(icon: "checkmark.seal", tint: Theme.green,
-                         value: "\(store.todayDone)/\(store.todayTotal)", label: "今日完成") {
+                EnergyRingTile(progress: todayProgress,
+                               done: store.todayDone,
+                               total: store.todayTotal) {
                     openTasks(2)
                 }
                 StatTile(icon: "sparkles", tint: Theme.orange,
                          value: "\(store.ideas.count)", label: "想法") {
                     openCapture()
                 }
+            }
+        }
+    }
+
+    private var todayProgress: Double {
+        guard store.todayTotal > 0 else { return 0 }
+        return Double(store.todayDone) / Double(store.todayTotal)
+    }
+
+    // MARK: - 长按显影 · 今日小结
+
+    private var summaryReveal: some View {
+        HoldRevealCard(eyebrow: "今日小结",
+                       title: "按住显影",
+                       hint: "松手自动遮住 · 内容只保存在本机",
+                       lockedText: "今日手记已遮挡") {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("完成 \(store.todayDone)/\(store.todayTotal) · 待办 \(store.activeTasks.count) · 逾期 \(store.overdueCount)")
+                    .font(Theme.font(15, .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                Text(store.ideas.isEmpty ? "还没有记下想法" : "最近想法：\(store.ideas[0].text)")
+                    .font(Theme.font(12))
+                    .foregroundColor(Color.white.opacity(0.76))
+                    .lineLimit(2)
             }
         }
     }
@@ -650,5 +669,47 @@ struct TaskRow: View {
             open = false
             offset = 0
         }
+    }
+}
+
+// MARK: - 今日能量环磁贴
+
+private struct EnergyRingTile: View {
+    let progress: Double
+    let done: Int
+    let total: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: {
+            Haptics.tap()
+            action()
+        }) {
+            HStack(spacing: 6) {
+                EnergyRingView(progress: progress, size: 70, caption: "")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(Int((min(1, max(0, progress)) * 100).rounded()))%")
+                        .font(Theme.num(25))
+                        .foregroundColor(Theme.label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text("今日完成")
+                        .font(Theme.font(12, .medium))
+                        .foregroundColor(Theme.label2)
+                        .lineLimit(1)
+                    Text("\(done)/\(total)")
+                        .font(Theme.font(12))
+                        .foregroundColor(Theme.label3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .glassCard(radius: 22)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("今日完成 \(done) / \(total)")
     }
 }

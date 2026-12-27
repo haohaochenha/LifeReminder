@@ -11,6 +11,13 @@ struct TaskEditorView: View {
     private let onDelete: ((TaskItem) -> Void)?
     private let onClose: () -> Void
 
+    private let leadOptions = [0, 5, 10, 15, 30, 60]
+    private let leadColumns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
     init(task: TaskItem?,
          onSave: @escaping (TaskItem) -> Void,
          onDelete: ((TaskItem) -> Void)?,
@@ -34,7 +41,7 @@ struct TaskEditorView: View {
                         .font(Theme.font(17))
                         .foregroundColor(Theme.label2)
                 }
-                .frame(width: 60, alignment: .leading)
+                .frame(width: 64, alignment: .leading)
 
                 Spacer()
 
@@ -44,72 +51,81 @@ struct TaskEditorView: View {
 
                 Spacer()
 
-                Button(action: save) {
-                    Text(isNew ? "添加" : "保存")
-                        .font(Theme.font(17, .semibold))
-                        .foregroundColor(canSave ? Theme.blue : Theme.label3)
-                }
-                .frame(width: 60, alignment: .trailing)
-                .disabled(!canSave)
+                EditorSaveButton(title: isNew ? "添加" : "保存",
+                                 enabled: canSave,
+                                 action: save)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    GroupCard(radius: 22, solid: true) {
-                        HStack {
+                    GroupCard(radius: 24, solid: true) {
+                        HStack(spacing: 12) {
+                            GlassGlyph(icon: "pencil", tint: Theme.blue, size: 34)
                             TextField("想做什么？", text: $draft.title)
                                 .font(Theme.font(19, .medium))
                                 .foregroundColor(Theme.label)
                                 .accentColor(Theme.blue)
                         }
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 58)
+                        .frame(minHeight: 62)
 
                         CellDivider(inset: 16)
 
-                        HStack(spacing: 10) {
-                            Text("时间")
-                                .font(Theme.font(17))
-                                .foregroundColor(Theme.label)
-                            Spacer()
-                            DatePicker("",
-                                       selection: $draft.dueDate,
-                                       displayedComponents: [.date, .hourAndMinute])
-                                .labelsHidden()
-                                .datePickerStyle(.compact)
-                                .accentColor(Theme.blue)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 54)
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 12) {
+                                GlassGlyph(icon: "clock.fill", tint: Theme.orange, size: 34)
+                                Text("时间")
+                                    .font(Theme.font(17))
+                                    .foregroundColor(Theme.label)
+                                Spacer()
+                                DatePicker("",
+                                           selection: $draft.dueDate,
+                                           displayedComponents: [.date, .hourAndMinute])
+                                    .labelsHidden()
+                                    .datePickerStyle(.compact)
+                                    .accentColor(Theme.blue)
+                            }
 
-                        CellDivider(inset: 16)
-
-                        HStack(spacing: 10) {
-                            Text("提前")
-                                .font(Theme.font(17))
-                                .foregroundColor(Theme.label)
-                            Spacer()
-                            Menu {
-                                ForEach([0, 5, 10, 15, 30, 60], id: \.self) { minutes in
-                                    Button(leadLabel(minutes)) {
-                                        draft.leadMinutes = minutes
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(leadLabel(draft.leadMinutes))
-                                        .font(Theme.font(15))
-                                        .foregroundColor(Theme.label2)
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundColor(Theme.label3)
-                                }
+                            HStack(spacing: 8) {
+                                quickTimeChip("1 小时后") { setQuickTime(0) }
+                                quickTimeChip("今晚 20:00") { setQuickTime(1) }
+                                quickTimeChip("明早 09:00") { setQuickTime(2) }
                             }
                         }
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 54)
+                        .padding(.vertical, 12)
+
+                        CellDivider(inset: 16)
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 12) {
+                                GlassGlyph(icon: "bell.badge.fill", tint: Theme.red, size: 34)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("提前提醒")
+                                        .font(Theme.font(17))
+                                        .foregroundColor(Theme.label)
+                                    Text("到点前多久通知你")
+                                        .font(Theme.font(12))
+                                        .foregroundColor(Theme.label2)
+                                }
+                                Spacer(minLength: 8)
+                                Text(leadLabel(draft.leadMinutes))
+                                    .font(Theme.font(13, .semibold))
+                                    .foregroundColor(Theme.blue)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().fill(Theme.blue.opacity(0.11)))
+                            }
+
+                            LazyVGrid(columns: leadColumns, spacing: 8) {
+                                ForEach(leadOptions, id: \.self) { minutes in
+                                    leadChip(minutes)
+                                }
+                            }
+                        }
+                        .padding(16)
                     }
 
                     Text("重要程度")
@@ -120,32 +136,170 @@ struct TaskEditorView: View {
                     SegmentedControl(items: ["不急", "普通", "重要"], selection: priorityIndex)
 
                     if !isNew && onDelete != nil {
-                        Button(action: {
-                            Haptics.warning()
-                            showDeleteConfirm = true
-                        }) {
-                            Text("删除这个提醒")
-                                .font(Theme.font(17))
-                                .foregroundColor(Theme.red)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 52)
-                                .background(Capsule().fill(Theme.fill))
-                        }
-                        .buttonStyle(PressableStyle())
-                        .padding(.top, 4)
+                        deleteBlock
+                            .padding(.top, 4)
                     }
+
+                    PrimaryButton(title: isNew ? "添加提醒" : "保存修改",
+                                  icon: "checkmark.circle.fill",
+                                  isLoading: false,
+                                  enabled: canSave) {
+                        save()
+                    }
+                    .padding(.top, 2)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 34)
             }
         }
-        .alert(isPresented: $showDeleteConfirm) {
-            Alert(title: Text("删除这个提醒？"),
-                  message: Text("删除后无法恢复。"),
-                  primaryButton: .destructive(Text("删除")) {
-                      onDelete?(draft)
-                  },
-                  secondaryButton: .cancel(Text("取消")))
+    }
+
+    // MARK: - 快捷时间
+
+    private func quickTimeChip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.font(12, .semibold))
+                .foregroundColor(Theme.blue)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background(
+                    Capsule().fill(Theme.blue.opacity(0.09))
+                )
+                .overlay(
+                    Capsule().strokeBorder(Theme.blue.opacity(0.18), lineWidth: 0.6)
+                )
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(title)
+    }
+
+    private func setQuickTime(_ kind: Int) {
+        let cal = Calendar.current
+        let now = Date()
+        let target: Date
+        switch kind {
+        case 0:
+            target = now.addingTimeInterval(3600)
+        case 1:
+            var comps = cal.dateComponents([.year, .month, .day], from: now)
+            comps.hour = 20
+            comps.minute = 0
+            let today = cal.date(from: comps) ?? now.addingTimeInterval(3600)
+            target = today > now ? today : (cal.date(byAdding: .day, value: 1, to: today) ?? today)
+        default:
+            var comps = cal.dateComponents([.year, .month, .day], from: now)
+            comps.hour = 9
+            comps.minute = 0
+            let today = cal.date(from: comps) ?? now.addingTimeInterval(3600)
+            target = today > now ? today : (cal.date(byAdding: .day, value: 1, to: today) ?? today)
+        }
+        Haptics.soft()
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+            draft.dueDate = target
+        }
+    }
+
+    // MARK: - 提前量
+
+    private func leadChip(_ minutes: Int) -> some View {
+        let selected = draft.leadMinutes == minutes
+        return Button(action: {
+            Haptics.tap()
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                draft.leadMinutes = minutes
+            }
+        }) {
+            Text(minutes <= 0 ? "准时" : "\(minutes) 分")
+                .font(Theme.font(13, selected ? .semibold : .medium))
+                .foregroundColor(selected ? .white : Theme.label2)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(
+                    Group {
+                        if selected {
+                            Capsule().fill(
+                                LinearGradient(colors: [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
+                                               startPoint: .topLeading,
+                                               endPoint: .bottomTrailing)
+                            )
+                        } else {
+                            Capsule().fill(Theme.fill)
+                        }
+                    }
+                )
+                .overlay(
+                    Capsule().strokeBorder(Color.white.opacity(selected ? 0.45 : 0), lineWidth: 0.5)
+                )
+                .shadow(color: Color(hex: 0x2563EB).opacity(selected ? 0.25 : 0), radius: 6, x: 0, y: 3)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(minutes <= 0 ? "准时提醒" : "提前 \(minutes) 分钟")
+    }
+
+    // MARK: - 删除
+
+    private var deleteBlock: some View {
+        VStack(spacing: 10) {
+            if showDeleteConfirm {
+                HStack(spacing: 10) {
+                    Button(action: {
+                        Haptics.tap()
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                            showDeleteConfirm = false
+                        }
+                    }) {
+                        Text("先留着")
+                            .font(Theme.font(16, .semibold))
+                            .foregroundColor(Theme.label)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(Capsule().fill(Theme.fill))
+                    }
+                    .buttonStyle(PressableStyle())
+
+                    Button(action: {
+                        Haptics.warning()
+                        onDelete?(draft)
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "trash.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("确认删除")
+                                .font(Theme.font(16, .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(Capsule().fill(Theme.red))
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            } else {
+                Button(action: {
+                    Haptics.warning()
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        showDeleteConfirm = true
+                    }
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("删除这个提醒")
+                            .font(Theme.font(16))
+                    }
+                    .foregroundColor(Theme.red)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Capsule().fill(Theme.red.opacity(0.08)))
+                    .overlay(Capsule().strokeBorder(Theme.red.opacity(0.18), lineWidth: 0.6))
+                }
+                .buttonStyle(PressableStyle())
+                .transition(.opacity)
+            }
         }
     }
 
@@ -218,7 +372,7 @@ struct AnniversarySheet: View {
                         .font(Theme.font(17))
                         .foregroundColor(Theme.label2)
                 }
-                .frame(width: 60, alignment: .leading)
+                .frame(width: 64, alignment: .leading)
 
                 Spacer()
 
@@ -228,26 +382,25 @@ struct AnniversarySheet: View {
 
                 Spacer()
 
-                Button(action: save) {
-                    Text(existing == nil ? "添加" : "保存")
-                        .font(Theme.font(17, .semibold))
-                        .foregroundColor(canSave ? Theme.blue : Theme.label3)
-                }
-                .frame(width: 60, alignment: .trailing)
-                .disabled(!canSave)
+                EditorSaveButton(title: existing == nil ? "添加" : "保存",
+                                 enabled: canSave,
+                                 action: save)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    GroupCard(radius: 22, solid: true) {
-                        TextField("纪念日名称，比如「在一起」", text: $title)
-                            .font(Theme.font(19, .medium))
-                            .foregroundColor(Theme.label)
-                            .accentColor(Theme.blue)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 58)
+                    GroupCard(radius: 24, solid: true) {
+                        HStack(spacing: 12) {
+                            GlassGlyph(icon: "heart.fill", tint: Theme.pink, size: 34)
+                            TextField("纪念日名称，比如「在一起」", text: $title)
+                                .font(Theme.font(19, .medium))
+                                .foregroundColor(Theme.label)
+                                .accentColor(Theme.blue)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 62)
 
                         CellDivider(inset: 16)
 
@@ -255,7 +408,8 @@ struct AnniversarySheet: View {
 
                         CellDivider(inset: 16)
 
-                        HStack {
+                        HStack(spacing: 12) {
+                            GlassGlyph(icon: "calendar", tint: Theme.orange, size: 34)
                             Text("日期")
                                 .font(Theme.font(17))
                                 .foregroundColor(Theme.label)
@@ -266,12 +420,13 @@ struct AnniversarySheet: View {
                                 .accentColor(Theme.blue)
                         }
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 54)
+                        .frame(minHeight: 58)
 
                         CellDivider(inset: 16)
 
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 12) {
+                                GlassGlyph(icon: "repeat", tint: Theme.indigo, size: 34)
                                 Text("重复")
                                     .font(Theme.font(17))
                                     .foregroundColor(Theme.label)
@@ -290,7 +445,8 @@ struct AnniversarySheet: View {
                         if repeatMode != .none {
                             CellDivider(inset: 16)
 
-                            HStack {
+                            HStack(spacing: 12) {
+                                GlassGlyph(icon: "bell.badge.fill", tint: Theme.red, size: 34)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("到时提醒")
                                         .font(Theme.font(17))
@@ -299,18 +455,24 @@ struct AnniversarySheet: View {
                                         .font(Theme.font(12))
                                         .foregroundColor(Theme.label2)
                                 }
-                                Spacer()
-                                Toggle("", isOn: $remind)
-                                    .labelsHidden()
-                                    .toggleStyle(SwitchToggleStyle(tint: Theme.blue))
+                                Spacer(minLength: 8)
+                                LiquidSwitch(isOn: $remind, label: "到时提醒")
                             }
                             .padding(.horizontal, 16)
-                            .frame(minHeight: 60)
+                            .frame(minHeight: 66)
                         }
                     }
 
                     GFCaption(text: "会根据名称自动识别周年 / 每月 / 每周（比如「结婚纪念日」「房租」「周会」），识别后也可以手动修改。选过去的日期显示已经多久，选未来的日期显示倒计时。")
                         .padding(.leading, 6)
+
+                    PrimaryButton(title: existing == nil ? "添加纪念日" : "保存纪念",
+                                  icon: "checkmark.circle.fill",
+                                  isLoading: false,
+                                  enabled: canSave) {
+                        save()
+                    }
+                    .padding(.top, 2)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 34)
@@ -344,22 +506,26 @@ struct AnniversarySheet: View {
     private var photoRow: some View {
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Theme.fill)
-                    .frame(width: 52, height: 52)
+                    .frame(width: 54, height: 54)
 
                 if let image = currentImage {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: 52, height: 52)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .frame(width: 54, height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else {
                     Image(systemName: "photo")
                         .font(.system(size: 20, weight: .medium))
                         .foregroundColor(Theme.blue)
                 }
             }
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.6)
+            )
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("封面图片")
@@ -390,7 +556,7 @@ struct AnniversarySheet: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 68)
+        .frame(minHeight: 72)
         .contentShape(Rectangle())
         .onTapGesture {
             Haptics.tap()
@@ -482,5 +648,40 @@ private struct SheetGrip: View {
             .frame(width: 38, height: 5)
             .padding(.top, 8)
             .padding(.bottom, 12)
+    }
+}
+
+/// 编辑弹层右上角的胶囊提交按钮：可提交时是流体渐变，不可提交时收起为浅灰底。
+private struct EditorSaveButton: View {
+    let title: String
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.font(15, .semibold))
+                .foregroundColor(enabled ? .white : Theme.label3)
+                .padding(.horizontal, 15)
+                .frame(height: 34)
+                .background(
+                    Group {
+                        if enabled {
+                            Capsule().fill(
+                                LinearGradient(colors: [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
+                                               startPoint: .topLeading,
+                                               endPoint: .bottomTrailing)
+                            )
+                        } else {
+                            Capsule().fill(Theme.fill)
+                        }
+                    }
+                )
+                .overlay(Capsule().strokeBorder(Color.white.opacity(enabled ? 0.42 : 0), lineWidth: 0.5))
+                .shadow(color: Color(hex: 0x2563EB).opacity(enabled ? 0.28 : 0), radius: 8, x: 0, y: 4)
+        }
+        .buttonStyle(PressableStyle())
+        .disabled(!enabled)
+        .accessibilityLabel(title)
     }
 }

@@ -182,8 +182,19 @@ struct RootView: View {
 
                 sheetContent(route)
                     .frame(maxWidth: .infinity)
-                    .background(Theme.bg)
+                    .background(
+                        ZStack {
+                            Theme.bg
+                            LinearGradient(colors: [Color(hex: 0x38BDF8).opacity(0.08), Color.clear],
+                                           startPoint: .top,
+                                           endPoint: .center)
+                        }
+                    )
                     .clipShape(TopRoundedShape(radius: 38))
+                    .overlay(
+                        TopRoundedShape(radius: 38)
+                            .stroke(Color.white.opacity(0.35), lineWidth: 0.6)
+                    )
                     .shadow(color: Color.black.opacity(0.22), radius: 30, x: 0, y: -8)
                     .ignoresSafeArea(edges: .bottom)
                     .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -364,14 +375,30 @@ private struct TabBarView: View {
                             .clipped()
                             .opacity(mini ? 0 : 1)
                     }
-                    .foregroundColor(tab == item ? Theme.blue : Theme.label)
+                    .foregroundColor(tab == item ? .white : Theme.label2)
+                    .scaleEffect(tab == item ? 1.04 : 1)
                     .frame(maxWidth: .infinity)
                     .frame(height: mini ? 44 : 56)
                     .background {
                         if tab == item {
-                            Capsule()
-                                .fill(Theme.fill2)
-                                .matchedGeometryEffect(id: "tabPill", in: ns)
+                            ZStack {
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(colors: [Color(hex: 0x38BDF8), Color(hex: 0x2563EB)],
+                                                       startPoint: .topLeading,
+                                                       endPoint: .bottomTrailing)
+                                    )
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(colors: [Color.white.opacity(0.42), Color.clear],
+                                                       startPoint: .top,
+                                                       endPoint: .center)
+                                    )
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.5), lineWidth: 0.5)
+                            }
+                            .matchedGeometryEffect(id: "tabPill", in: ns)
+                            .shadow(color: Color(hex: 0x2563EB).opacity(0.35), radius: 10, x: 0, y: 5)
                         }
                     }
                     .contentShape(Rectangle())

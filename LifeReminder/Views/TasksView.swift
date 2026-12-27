@@ -31,6 +31,7 @@ struct TasksView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 header
+                cloudIndex
                 SegmentedControl(items: filters, selection: $filterIndex)
                 Text("点圆圈完成 · 左滑删除")
                     .font(Theme.font(13))
@@ -97,6 +98,20 @@ struct TasksView: View {
             return "\(active) 件待办 · \(store.overdueCount) 件已逾期"
         }
         return "\(active) 件待办 · 都在掌控中"
+    }
+
+    private var cloudIndex: some View {
+        CloudBubbleCluster(
+            eyebrow: "任务指数",
+            title: "点气泡看明细",
+            defaultMain: "\(store.activeTasks.count)",
+            defaultCaption: store.activeTasks.isEmpty ? "暂时没有待办" : "件待办在掌控中",
+            items: [
+                CloudBubbleItem(icon: "list.bullet", value: "\(store.activeTasks.count)", label: "进行中"),
+                CloudBubbleItem(icon: "sun.max.fill", value: "\(store.todayTasks.count)", label: "今天"),
+                CloudBubbleItem(icon: "checkmark.seal.fill", value: "\(store.todayDone)", label: "今日完成")
+            ]
+        )
     }
 
     private var sections: [TaskSection] {
