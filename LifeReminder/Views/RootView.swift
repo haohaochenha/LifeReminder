@@ -46,7 +46,7 @@ struct RootView: View {
         .onPreferenceChange(ScrollOffsetKey.self) { value in
             chrome.update(value)
         }
-        .preferredColorScheme(settings.colorScheme)
+        .preferredColorScheme(.dark)
         .onAppear(perform: bootstrap)
         .onChange(of: store.tasks) { _ in
             store.syncNotifications(enabled: settings.notifyEnabled)

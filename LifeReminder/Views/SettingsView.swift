@@ -577,18 +577,6 @@ struct SettingsView: View {
 
     private var generalCard: some View {
         GroupCard(radius: 26) {
-            preferenceRow(icon: "moon.stars.fill",
-                          tint: Theme.indigo,
-                          title: "深色模式",
-                          subtitle: settings.isDark ? "夜间外观已开启" : "当前为浅色外观") {
-                EclipseSwitch(isOn: Binding(get: { settings.isDark }, set: { value in
-                    Haptics.tap()
-                    settings.isDark = value
-                }))
-            }
-
-            CellDivider(inset: 60)
-
             preferenceRow(icon: "hand.tap.fill",
                           tint: Theme.pink,
                           title: "触感反馈",
@@ -1130,80 +1118,6 @@ private struct FluidGlassSwitch: View {
                 stretch = 1
             }
         }
-        isOn.toggle()
-    }
-}
-
-// MARK: - 日蚀昼夜开关（参考拾光 · 日蚀昼夜开关的 SwiftUI 简化实现）
-
-private struct EclipseSwitch: View {
-    @Binding var isOn: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let nightTrack = Color(hex: 0x172033)
-
-    private var dayTrack: Color {
-        Color.dynamic(light: 0xE8EEF8, dark: 0x232B3D)
-    }
-
-    var body: some View {
-        Button(action: toggle) {
-            ZStack {
-                Capsule()
-                    .fill(dayTrack)
-                Capsule()
-                    .fill(nightTrack)
-                    .opacity(isOn ? 1 : 0)
-
-                // 夜间星点
-                ZStack {
-                    Circle().fill(Color.white.opacity(0.80)).frame(width: 2.2, height: 2.2).offset(x: -17, y: -7)
-                    Circle().fill(Color.white.opacity(0.55)).frame(width: 1.6, height: 1.6).offset(x: -9, y: 8)
-                    Circle().fill(Color.white.opacity(0.70)).frame(width: 1.8, height: 1.8).offset(x: -2, y: -3)
-                }
-                .opacity(isOn ? 1 : 0)
-
-                // 未选中一侧的淡图标
-                HStack {
-                    Image(systemName: "sun.max.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(Color(hex: 0xF5B23C).opacity(isOn ? 0.45 : 0))
-                    Spacer()
-                    Image(systemName: "moon.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(Theme.label3.opacity(isOn ? 0 : 0.75))
-                }
-                .padding(.horizontal, 7)
-
-                // 玻璃滑块
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(colors: [Color.white.opacity(0.96), Color.white.opacity(0.76)],
-                                           startPoint: .topLeading,
-                                           endPoint: .bottomTrailing)
-                        )
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.85), lineWidth: 0.5)
-                    Image(systemName: isOn ? "moon.stars.fill" : "sun.max.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(isOn ? SP.blue : Theme.orange)
-                }
-                .frame(width: 28, height: 28)
-                .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 2)
-                .offset(x: isOn ? 16 : -16)
-            }
-            .frame(width: 64, height: 34)
-            .padding(5)
-            .contentShape(Rectangle())
-            .animation(reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.82), value: isOn)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("深色模式")
-        .accessibilityValue(isOn ? "已开启" : "已关闭")
-    }
-
-    private func toggle() {
         isOn.toggle()
     }
 }

@@ -885,29 +885,46 @@ struct ThinkingOrbView: View {
 
 // MARK: - 双极能量环
 
-/// 两组极坐标光流按不同频率错位，冷暖两色叠加；外圈 80 根短刻度显示真实比例。
+/// 两组极坐标光流按不同频率错位，冷暖两色叠加；外圈 80 根短刻度 + 一条进度弧显示真实比例。
+/// 进度用弹簧插值，数字同步滚动；完成瞬间触发一次向外扩散的光环与粒子。
 struct EnergyRingView: View {
     var progress: Double
     var size: CGFloat = 120
     var caption: String = "已临近"
+    var celebrates: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var burstStart: Date?
+    @State private var lastProgress: Double = -1
 
     private var clamped: Double { min(1, max(0, progress)) }
+    private var completed: Bool { clamped >= 0.999 }
 
     var body: some View {
         ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [Color(hex: 0x38BDF8).opacity(completed ? 0.26 : 0.13),
+                                               Color(hex: 0x2563EB).opacity(0.10),
+                                               Color.clear],
+                                      center: .center,
+                                      startRadius: 0,
+                                      endRadius: size * 0.62))
+                .frame(width: size * 1.16, height: size * 1.16)
+                .blur(radius: 10)
+
             if reduceMotion {
-                EnergyRingCanvas(progress: clamped, time: 1.6)
+                EnergyRingAnimated(progress: clamped, time: 1.6, burst: -1, ringSize: size)
             } else {
                 TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
-                    EnergyRingCanvas(progress: clamped, time: context.date.timeIntervalSinceReferenceDate)
+                    EnergyRingAnimated(progress: clamped,
+                                       time: context.date.timeIntervalSinceReferenceDate,
+                                       burst: burstAge(at: context.date),
+                                       ringSize: size)
                 }
             }
 
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    Text("\(Int((clamped * 100).rounded()))")
-                        .font(Theme.num(size * 0.29))
+                    EnergyRingNumber(value: clamped * 100, fontSize: size * 0.29)
                         .foregroundColor(Theme.label)
                     Text("%")
                         .font(Theme.font(size * 0.125, .semibold))
@@ -916,47 +933,140 @@ struct EnergyRingView: View {
                 if !caption.isEmpty {
                     Text(caption)
                         .font(Theme.font(max(10, size * 0.09), .medium))
-                        .foregroundColor(Theme.label2)
+                        .foregroundColor(completed ? Color(hex: 0x4ADE80) : Theme.label2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
             }
         }
         .frame(width: size, height: size)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.7), value: clamped)
+        .animation(reduceMotion ? nil : .spring(response: 0.85, dampingFraction: 0.78), value: clamped)
+        .onAppear { lastProgress = clamped }
+        .onChange(of: clamped) { value in
+            if celebrates, value >= 0.999, lastProgress >= 0, lastProgress < 0.999, !reduceMotion {
+                burstStart = Date()
+                Haptics.success()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    burstStart = nil
+                }
+            }
+            lastProgress = value
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("进度 \(Int((clamped * 100).rounded()))%")
+    }
+
+    private func burstAge(at date: Date) -> Double {
+        guard let start = burstStart else { return -1 }
+        let age = date.timeIntervalSince(start)
+        return age >= 0 && age <= 1.1 ? age : -1
+    }
+}
+
+private struct EnergyRingAnimated: View, Animatable {
+    var progress: Double
+    let time: TimeInterval
+    let burst: Double
+    let ringSize: CGFloat
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        EnergyRingCanvas(progress: progress, time: time, burst: burst, ringSize: ringSize)
+    }
+}
+
+private struct EnergyRingNumber: View, Animatable {
+    var value: Double
+    let fontSize: CGFloat
+
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View {
+        Text("\(Int(min(100, max(0, value)).rounded()))")
+            .font(Theme.num(fontSize))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
     }
 }
 
 private struct EnergyRingCanvas: View {
     let progress: Double
     let time: TimeInterval
+    let burst: Double
+    let ringSize: CGFloat
+
+    private let canvasScale: CGFloat = 1.45
 
     var body: some View {
         Canvas { context, canvasSize in
-            let side = min(canvasSize.width, canvasSize.height)
+            let side = min(canvasSize.width, canvasSize.height) / canvasScale
             let scale = side / 260.0
             let tau = Double.pi * 2
             let t = time
             let now = progress * 100
+            let done = progress >= 0.999
 
             context.translateBy(x: canvasSize.width / 2, y: canvasSize.height / 2)
             context.scaleBy(x: scale, y: scale)
 
+            // 外圈 80 根短刻度：随进度逐根点亮
             context.drawLayer { layer in
                 for i in 0..<80 {
                     let lit = i < Int((0.8 * now).rounded())
-                    let color = lit ? Color(hex: 0x9CC8FF).opacity(0.82) : Color.white.opacity(0.16)
+                    let color = lit ? Color(hex: 0x9CC8FF).opacity(done ? 0.96 : 0.82) : Color.white.opacity(0.14)
                     let rect = CGRect(x: 0, y: -123, width: 1.4, height: i % 10 == 0 ? 6 : 3)
                     layer.fill(Path(rect), with: .color(color))
                     layer.rotate(by: .radians(tau / 80))
                 }
             }
 
+            // 进度弧 + 头部光点
+            if progress > 0.002 {
+                let radius: CGFloat = 108
+                var arc = Path()
+                arc.addArc(center: .zero,
+                           radius: radius,
+                           startAngle: .degrees(-90),
+                           endAngle: .degrees(-90 + 360 * progress),
+                           clockwise: false)
+                var glow = context
+                glow.blendMode = .plusLighter
+                glow.opacity = 0.26
+                glow.stroke(arc, with: .color(Color(hex: 0x38BDF8)),
+                            style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                var stroke = context
+                stroke.blendMode = .plusLighter
+                stroke.stroke(arc,
+                              with: .linearGradient(Gradient(colors: [Color(hex: 0x2563EB), Color(hex: 0x38BDF8), Color(hex: 0xE0F2FF)]),
+                                                    startPoint: CGPoint(x: -radius, y: 0),
+                                                    endPoint: CGPoint(x: radius, y: 0)),
+                              style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                let angle = -Double.pi / 2 + tau * progress
+                let head = CGPoint(x: cos(angle) * Double(radius), y: sin(angle) * Double(radius))
+                let headGradient = Gradient(stops: [
+                    .init(color: Color.white.opacity(0.95), location: 0),
+                    .init(color: Color(hex: 0x7DD3FC).opacity(0.55), location: 0.35),
+                    .init(color: Color(hex: 0x38BDF8).opacity(0), location: 1)
+                ])
+                var headContext = context
+                headContext.blendMode = .plusLighter
+                headContext.fill(Path(ellipseIn: CGRect(x: head.x - 12, y: head.y - 12, width: 24, height: 24)),
+                                 with: .radialGradient(headGradient, center: head, startRadius: 0, endRadius: 12))
+                headContext.fill(Path(ellipseIn: CGRect(x: head.x - 2.2, y: head.y - 2.2, width: 4.4, height: 4.4)),
+                                 with: .color(.white))
+            }
+
+            // 冷暖两色极坐标光流
             context.blendMode = .plusLighter
             for p in 0..<2 {
-                let phase = Double(p) * Double.pi + t * 0.44 - 0.87
+                let phase = Double(p) * Double.pi + t * (done ? 0.64 : 0.44) - 0.87
                 let col: (Double, Double, Double) = p == 1 ? (78, 177, 255) : (255, 93, 46)
                 let base = Color(.sRGB, red: col.0 / 255, green: col.1 / 255, blue: col.2 / 255, opacity: 1)
                 let bx = 86 * cos(phase)
@@ -1007,7 +1117,42 @@ private struct EnergyRingCanvas: View {
                                  style: StrokeStyle(lineWidth: j < 0 ? CGFloat(-j) * 8 : 0.85, lineCap: .round))
                 }
             }
+
+            // 完成瞬间：向外扩散的光环 + 粒子
+            if burst >= 0 && burst <= 1.1 {
+                let p = min(1, burst / 1.0)
+                let ease = 1 - pow(1 - p, 3)
+                var ring = context
+                ring.blendMode = .plusLighter
+                let pulseRadius = 122 + CGFloat(ease) * 46
+                ring.opacity = Double(1 - p) * 0.8
+                ring.stroke(Path(ellipseIn: CGRect(x: -pulseRadius, y: -pulseRadius, width: pulseRadius * 2, height: pulseRadius * 2)),
+                            with: .color(Color(hex: 0x7DD3FC)),
+                            style: StrokeStyle(lineWidth: 2.2))
+
+                var flash = context
+                flash.blendMode = .plusLighter
+                flash.opacity = Double(1 - p) * 0.22
+                let flashRect = CGRect(x: -90, y: -90, width: 180, height: 180)
+                flash.fill(Path(ellipseIn: flashRect),
+                           with: .radialGradient(Gradient(colors: [Color(hex: 0x7DD3FC), Color.clear]),
+                                                 center: .zero, startRadius: 0, endRadius: 90))
+
+                for i in 0..<22 {
+                    let angle = Double(i) / 22 * tau + 0.15
+                    let distance = 110 + CGFloat(ease) * CGFloat(38 + (i % 3) * 8)
+                    let pt = CGPoint(x: cos(angle) * Double(distance), y: sin(angle) * Double(distance))
+                    let dotSize: CGFloat = i % 4 == 0 ? 4.2 : 2.6
+                    let dotColor: Color = i % 3 == 0 ? Color(hex: 0xFFB169) : (i % 2 == 0 ? Color(hex: 0x7DD3FC) : Color.white)
+                    var dot = context
+                    dot.blendMode = .plusLighter
+                    dot.opacity = Double(1 - p)
+                    dot.fill(Path(ellipseIn: CGRect(x: pt.x - dotSize / 2, y: pt.y - dotSize / 2, width: dotSize, height: dotSize)),
+                             with: .color(dotColor))
+                }
+            }
         }
+        .frame(width: ringSize * canvasScale, height: ringSize * canvasScale)
     }
 }
 
@@ -1083,7 +1228,7 @@ struct TickCountdownRing: View {
 
 // MARK: - 长虹玻璃时钟
 
-/// 大号时间被竖直棱条分段偏折；拖动玻璃把手改变分割位置，点右上角切换细棱 / 宽棱。
+/// 深色控制台风格：大号时间被竖直棱条分段偏折；拖动玻璃把手改变分割位置，点右上角切换细棱 / 宽棱。
 struct FlutedGlassClock: View {
     @State private var divider: CGFloat = 0.58
     @State private var fine = false
@@ -1093,9 +1238,20 @@ struct FlutedGlassClock: View {
             GeometryReader { geo in
                 let edge = divider * geo.size.width
                 ZStack(alignment: .topLeading) {
-                    LinearGradient(colors: [Color(hex: 0x1E1B4B), Color(hex: 0x1D4ED8), Color(hex: 0x38BDF8)],
+                    LinearGradient(colors: [Color(hex: 0x05070D), Color(hex: 0x0A1222), Color(hex: 0x0F2140)],
                                    startPoint: .topLeading,
                                    endPoint: .bottomTrailing)
+
+                    Circle()
+                        .fill(Color(hex: 0x38BDF8).opacity(0.24))
+                        .frame(width: 170, height: 170)
+                        .blur(radius: 44)
+                        .offset(x: -70, y: -70)
+                    Circle()
+                        .fill(Color(hex: 0x2563EB).opacity(0.30))
+                        .frame(width: 180, height: 180)
+                        .blur(radius: 46)
+                        .offset(x: geo.size.width - 100, y: geo.size.height - 90)
 
                     Canvas { ctx, canvasSize in
                         let date = context.date
@@ -1104,7 +1260,7 @@ struct FlutedGlassClock: View {
                         let bigFont = Font.system(size: canvasSize.width * 0.205, weight: .bold, design: .rounded)
                         let smallFont = Font.system(size: max(11, canvasSize.width * 0.036), weight: .medium)
                         let clock = Text(verbatim: timeString).font(bigFont).foregroundColor(.white)
-                        let sub = Text(verbatim: dateString).font(smallFont).foregroundColor(Color.white.opacity(0.82))
+                        let sub = Text(verbatim: dateString).font(smallFont).foregroundColor(Color.white.opacity(0.62))
                         let center = CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.46)
                         let subPoint = CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.78)
 
@@ -1123,23 +1279,26 @@ struct FlutedGlassClock: View {
                             band.clip(to: cut)
                             band.draw(clock, at: CGPoint(x: center.x + wave * step * 0.26, y: center.y))
                             band.draw(sub, at: CGPoint(x: subPoint.x + wave * step * 0.26, y: subPoint.y))
-                            band.fill(cut, with: .color(.white.opacity(Double((1 + wave) * 0.14))))
+                            band.fill(cut, with: .color(.white.opacity(Double((1 + wave) * 0.11))))
                             if Int(x) % 3 == 0 {
-                                band.fill(cut, with: .color(Color(hex: 0x38BDF8).opacity(Double(max(0, wave) * 0.2))))
+                                band.fill(cut, with: .color(Color(hex: 0x38BDF8).opacity(Double(max(0, wave) * 0.24))))
                             }
                             x += 1
                         }
 
                         let lineRect = CGRect(x: ridge - 1, y: 0, width: 2, height: canvasSize.height)
-                        ctx.fill(Path(lineRect), with: .color(.white.opacity(0.32)))
+                        ctx.fill(Path(lineRect), with: .color(.white.opacity(0.26)))
+                        let glowRect = CGRect(x: ridge - 6, y: 0, width: 12, height: canvasSize.height)
+                        ctx.fill(Path(glowRect), with: .color(Color(hex: 0x38BDF8).opacity(0.08)))
                     }
 
                     Capsule()
                         .fill(Material.ultraThinMaterial)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.55), lineWidth: 0.8))
-                        .overlay(Capsule().fill(Color.white.opacity(0.9)).frame(width: 4, height: 38))
-                        .frame(width: 34, height: 78)
-                        .shadow(color: Color.black.opacity(0.25), radius: 8, x: 0, y: 4)
+                        .overlay(Capsule().fill(Color(hex: 0x0B1220).opacity(0.55)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.42), lineWidth: 0.8))
+                        .overlay(Capsule().fill(Color.white.opacity(0.9)).frame(width: 3, height: 34))
+                        .frame(width: 30, height: 68)
+                        .shadow(color: Color.black.opacity(0.5), radius: 8, x: 0, y: 4)
                         .position(x: edge, y: geo.size.height / 2)
                         .gesture(
                             DragGesture(minimumDistance: 0, coordinateSpace: .named("fluted-clock"))
@@ -1167,8 +1326,9 @@ struct FlutedGlassClock: View {
         .frame(height: 142)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8))
-        .shadow(color: Color(hex: 0x1D4ED8).opacity(0.28), radius: 18, x: 0, y: 10)
+            .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
+                                         startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+        .shadow(color: Color.black.opacity(0.55), radius: 20, x: 0, y: 12)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("玻璃时钟，当前时间")
     }
@@ -1176,11 +1336,11 @@ struct FlutedGlassClock: View {
     private func labelPill(_ text: String) -> some View {
         Text(text)
             .font(Theme.font(11, .semibold))
-            .foregroundColor(.white)
+            .foregroundColor(Color.white.opacity(0.88))
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.white.opacity(0.18)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+            .background(Capsule().fill(Color.white.opacity(0.10)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
     }
 
     private static let formatter: DateFormatter = {
