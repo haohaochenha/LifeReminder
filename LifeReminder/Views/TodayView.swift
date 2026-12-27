@@ -1417,6 +1417,7 @@ private enum WeatherLoader {
         guard let url = components?.url else { throw WeatherError.badResponse }
         let response: OpenMeteoResponse = try await get(url.absoluteString)
         let current = response.current
+        let precip = response.daily.precipitation_probability_max?.compactMap { $0 }.first ?? 0
         return WeatherSnapshot(temperature: current.temperature_2m,
                                feelsLike: current.apparent_temperature,
                                humidity: Int(current.relative_humidity_2m.rounded()),
@@ -1425,7 +1426,7 @@ private enum WeatherLoader {
                                isDay: current.is_day == 1,
                                high: response.daily.temperature_2m_max.first ?? current.temperature_2m,
                                low: response.daily.temperature_2m_min.first ?? current.temperature_2m,
-                               precip: response.daily.precipitation_probability_max?.first ?? 0,
+                               precip: precip,
                                city: place.city,
                                updatedAt: Date())
     }

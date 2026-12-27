@@ -42,26 +42,6 @@ jobs:
             exit 1
           fi
 
-      - name: Report build errors
-        if: failure()
-        run: |
-          {
-            echo "== errors =="
-            if [ -f build.log ]; then
-              grep -n "error:" build.log | head -n 60 || true
-              echo "== tail =="
-              tail -n 160 build.log || true
-            else
-              echo "no build.log"
-            fi
-          } > errors.txt
-          git config user.name "ci-bot"
-          git config user.email "ci-bot@users.noreply.github.com"
-          git checkout -B ci-errors
-          git add -f errors.txt
-          git commit -m "ci errors" || true
-          git push -f origin ci-errors
-
       - name: Package unsigned IPA
         run: |
           APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
